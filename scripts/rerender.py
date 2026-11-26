@@ -655,7 +655,7 @@ def render_segments(segs, src, out_mp4, mode, broll, workdir):
             bf = os.path.join(tmp, f"b{bi//BATCH:03d}.mp4")
             run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-filter_complex", fc,
                  "-map", "[v]", "-map", "[a]", *venc, "-c:a", "aac", "-b:a", abr,
-                 "-ar", "48000", "-r", f"{FPS:g}", "-vsync", "cfr", bf])
+                 "-ar", "48000", "-r", f"{FPS:g}", "-fps_mode", "cfr", bf])
             batches.append(bf)
             print(f"[rerender]   Batch {bi//BATCH+1}/{(len(pairs)+BATCH-1)//BATCH}", flush=True)
         base = os.path.join(tmp, "base.mp4")

@@ -386,7 +386,7 @@ with open(cap_concat, "w") as f:
     f.write(f"file '{lines[-1][0]}'\n")
 cap_layer = os.path.join(tmpdir, "cap_layer.mov")
 run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", cap_concat,
-     "-vsync", "vfr", "-c:v", "png", cap_layer], "cap_layer")
+     "-fps_mode", "vfr", "-c:v", "png", cap_layer], "cap_layer")
 print(f"[rebuild_sf] Captions: {len(entries)} Zustaende", flush=True)
 
 # --- 4) Statische Assets (Hook + Titel + Pill) -----------------------------
