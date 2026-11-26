@@ -127,8 +127,11 @@ cp -r skills/* ~/.claude/skills/
 Ohne ihn läuft der Schnitt vollständig, aber es entstehen keine B-Roll-Beats.
 
 ```bash
-git clone https://github.com/sebaskauf/broll-ersteller-agent.git ~/Documents/Projects/broll-ersteller-agent
-cd ~/Documents/Projects/broll-ersteller-agent && sh install.sh
+# Nur mit deinem Mitglieder-Zugang aus der SKAILE Academy (steht im Setup-Prompt):
+mkdir -p ~/Documents/Projects/broll-ersteller-agent && cd ~/Documents/Projects/broll-ersteller-agent
+curl -sSL -w "%{http_code}\n" -H "X-Skaile-Zugang: $(cat ~/.skaile/zugang)" -o paket.zip https://systeme.skaile.de/v1/broll-ersteller-agent.zip
+tar -xf paket.zip --strip-components=1 && rm paket.zip
+sh install.sh
 ```
 
 Prüf danach selbst und zeig dem Nutzer das Ergebnis:

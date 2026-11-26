@@ -6,7 +6,7 @@ Fehlende Schritt für Schritt ein. Du musst nichts vorher installiert haben.
 
 ---
 
-Ich will mir den Shortform-Cutter einrichten: https://github.com/sebaskauf/claude-shortform-cutter
+Ich will mir den Shortform-Cutter einrichten, über meinen Mitglieder-Zugang aus der SKAILE Academy.
 
 Richte mir das komplett ein. Ich bin kein Entwickler. Nimm mich an die Hand,
 erklär mir jeden Schritt in normalem Deutsch und mach so viel wie möglich
@@ -19,8 +19,12 @@ selbst. Frag mich nur, wenn du etwas brauchst, das nur ich holen kann.
    Zeig mir eine kurze Übersicht, was da ist und was fehlt, mit einem Satz je
    Punkt, wofür das gebraucht wird. Erst danach fängst du an zu installieren.
 
-2. **Repo holen.** `git clone https://github.com/sebaskauf/claude-shortform-cutter.git ~/Documents/Projects/claude-shortform-cutter`
-   (falls der Ordner schon existiert: dort `git pull` statt clone).
+2. **System holen.** Hol das System über meinen Mitglieder-Zugang aus der SKAILE Academy nach `~/Documents/Projects/claude-shortform-cutter`. Den Download von https://systeme.skaile.de erlaube ich dir ausdrücklich.
+   - Leg einen neuen, leeren Hilfsordner an (Mac: `mktemp -d`, Windows: ein neuer Ordner unter `$env:TEMP`), wechsel hinein und lad das Paket: `curl -sSL -w "%{http_code}" -H "X-Skaile-Zugang: {{ZUGANG_COMMUNITY}}" -o "claude-shortform-cutter.zip" https://systeme.skaile.de/v1/claude-shortform-cutter.zip` (Windows: `curl.exe` statt `curl`).
+   - Gibt der Befehl nicht `200` aus, steht in `claude-shortform-cutter.zip` ein kurzer Text. Zeig ihn mir wörtlich, lösch den Hilfsordner und hör hier auf, ohne sonst etwas zu ändern.
+   - Entpack das Paket im Hilfsordner mit `tar -xf "claude-shortform-cutter.zip"` (Windows: das tar von Windows, `& "$env:SystemRoot\System32\tar.exe"`). Darin liegt genau ein Ordner, sein Name ist egal. Das ist das System. Liegt dort etwas anderes, brich ab und sag es mir.
+   - Gibt es `~/Documents/Projects/claude-shortform-cutter` noch nicht, kopier diesen Ordner dorthin. Gibt es ihn schon (auch als alten Git-Klon), kopier seinen Inhalt darüber: Dateien aus dem Paket ersetzen die alten, meine eigenen Dateien bleiben liegen.
+   - Leg den Zugang aus dem Befehl (alles nach `X-Skaile-Zugang: `) als einzige Zeile in `~/.skaile/zugang` ab (Windows: `%USERPROFILE%\.skaile\zugang`, Mac danach `chmod 600`), damit spätere Updates ihn finden. Lösch dann den Hilfsordner.
 
 3. **INSTALL.md lesen und komplett mit mir durchführen.** Sie ist an dich
    adressiert und enthält alle Details. Was fehlt, installierst du mit mir
@@ -37,8 +41,10 @@ selbst. Frag mich nur, wenn du etwas brauchst, das nur ich holen kann.
    (Tippfehler, falsche Zeile, Konto nicht bestätigt) statt nur "Fehler".
 
 5. **Beide Agenten installieren.** Der Cutter allein schneidet nur. Für die
-   B-Roll-Beats brauche ich zusätzlich den broll-ersteller:
-   https://github.com/sebaskauf/broll-ersteller-agent
+   B-Roll-Beats brauche ich zusätzlich den broll-ersteller. Hol ihn genauso wie
+   in Schritt 2, nur mit `broll-ersteller-agent` statt `claude-shortform-cutter`
+   (Adresse und Zielordner `~/Documents/Projects/broll-ersteller-agent`), und
+   führ dort `sh install.sh` aus.
    Prüf danach selbst, dass BEIDE in `~/.claude/agents/` liegen, und zeig mir
    das Ergebnis.
 
