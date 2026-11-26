@@ -42,9 +42,10 @@ selbst. Frag mich nur, wenn du etwas brauchst, das nur ich holen kann.
    Prüf danach selbst, dass BEIDE in `~/.claude/agents/` liegen, und zeig mir
    das Ergebnis.
 
-6. **Agentic OS.** Frag mich, ob ich es nutze. Falls ja: richte den CUTTER-Tab
-   nach INSTALL-AGENTIC-OS.md ein. Falls nein: überspring das, alles läuft
-   genauso im Browser.
+6. **Kommandozentrale (Agentic OS).** Frag mich, ob ich sie nutze. Falls ja:
+   Lies INSTALL-AGENTIC-OS.md, hinterleg den Cutter-Pfad und sag mir, wo ich
+   Cutter und Cockpit finde. Am Plugin wird nichts installiert. Falls nein:
+   überspring das, alles läuft genauso im Browser.
 
 7. **Claude Code neu starten lassen.** Sag mir, dass ich das jetzt machen muss,
    damit Agent und Skills geladen werden. Ohne Neustart findet Claude den
