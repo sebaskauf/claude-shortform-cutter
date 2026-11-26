@@ -59,7 +59,7 @@ def encode(src, dst, gop, extra_audio):
     cmd = ["ffmpeg", "-hide_banner", "-y", "-i", src,
            "-c:v", "libx264", "-g", str(gop), "-bf", "0",
            "-crf", "23", "-preset", "veryfast", "-tune", "fastdecode",
-           "-r", "30", "-vsync", "cfr"] + extra_audio + \
+           "-r", "30", "-fps_mode", "cfr"] + extra_audio + \
           ["-movflags", "+faststart", "-f", "mp4", part]
     print("[proxy] encode:", os.path.basename(src), "->", os.path.basename(dst), flush=True)
     subprocess.run(cmd, check=True)

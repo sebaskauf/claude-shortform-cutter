@@ -221,7 +221,7 @@ def main():
              "-vf", "scale=1080:-2",
              "-c:v", "libx264", "-g", "1", "-bf", "0", "-crf", "23",
              "-preset", "veryfast", "-tune", "fastdecode",
-             "-r", "30", "-vsync", "cfr", "-c:a", "copy",
+             "-r", "30", "-fps_mode", "cfr", "-c:a", "copy",
              "-movflags", "+faststart", "-f", "mp4", proxy + ".part"],
             stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         print("[audio_sync] Playback-Proxy laeuft im Hintergrund "
