@@ -189,6 +189,29 @@ class PipelineAndCockpit(unittest.TestCase):
         self.py("proxy_fertig.py", wd2, "--warte-max-sekunden", "240", timeout=300)
         self.assertTrue((wd2 / "edit_intra_main.mp4").exists(), read_log(wd2 / "proxy_bau.log"))
 
+    def test_09_sync_pass_without_overlay_needs_no_opencv(self):
+        """cockpit_setup.py legt immer eine broll_sync.json an. Ohne Quellen und
+        Slots kopiert der Pass nur (shutil statt cp) und braucht kein opencv."""
+        cfg = self.base / "leer" / "broll_sync.json"
+        write_json(cfg, {"sources": [], "pip": {}})
+        segs = self.base / "leer" / "segments_effective.json"
+        write_json(segs, {"segments": read_json(self.wd / "segments_v5.json")["segments"]})
+        out = self.base / "leer" / "sync out.mp4"
+        block = ("import sys, runpy, importlib.abc\n"
+                 "class B(importlib.abc.MetaPathFinder):\n"
+                 "    def find_spec(self, n, p, t=None):\n"
+                 "        if n.split('.')[0] == 'cv2': raise ImportError('cv2 blockiert')\n"
+                 "sys.meta_path.insert(0, B())\n"
+                 "sys.argv = sys.argv[1:]\n"
+                 "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        r = subprocess.run([sys.executable, "-c", block, str(self.scripts / "broll_sync_pass.py"),
+                            str(self.wd / "proxy.mp4"), str(segs), str(cfg), str(out)],
+                           capture_output=True, env=self.env, timeout=300)
+        text = (r.stdout + r.stderr).decode("utf-8", "replace")
+        self.assertEqual(r.returncode, 0, text[-2000:])
+        self.assertIn("uebersprungen", text)
+        self.assertEqual(out.stat().st_size, (self.wd / "proxy.mp4").stat().st_size)
+
     # ------------------------------------------------------------ cockpit
     def test_10_cockpit_starts(self):
         argv = [sys.executable, str(self.scripts / "cockpit_server.py"), str(self.wd),

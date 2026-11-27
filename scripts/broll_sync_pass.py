@@ -33,7 +33,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cutter_platform  # noqa: E402,F401  (Windows: UTF-8, keine Konsolenfenster)
 
 import numpy as np
-import cv2
 from frame_timed_screen_slots import frame_timed_screen_slots
 
 
@@ -65,6 +64,16 @@ def probe_wh_dur(path):
 
 def make_pngs(tmp, D, shadow_grow=0.20, shadow_alpha=0.55):
     """Kreis-Alphamaske (D x D) + weicher Schatten (groesser, verschoben eingesetzt)."""
+    # Erst hier importieren: Ohne Overlay (leere broll_sync.json, die
+    # cockpit_setup.py immer anlegt) braucht der Pass kein opencv. So bricht
+    # "Neu rendern" nach einem Update nicht ab, nur weil requirements.txt noch
+    # nicht neu installiert wurde.
+    try:
+        import cv2
+    except ImportError as error:
+        raise SystemExit("opencv fehlt fuer den Facecam-Kreis. Bitte im Cutter-Ordner "
+                         "'pip install -r requirements.txt' mit der Python aus .venv312 "
+                         "ausfuehren.") from error
     ss = 4  # Supersampling gegen Treppen
     big = D * ss
     yy, xx = np.mgrid[0:big, 0:big].astype(np.float32)
