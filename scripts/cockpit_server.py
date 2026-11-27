@@ -786,6 +786,36 @@ def term_kill_session():
         pass
 
 
+class _Server(ThreadingHTTPServer):
+    """Bricht der Browser eine Verbindung ab (jeder Video-Seek, Tab zu), wirft
+    socketserver ConnectionReset/Aborted (Windows: WinError 10053/10054) und
+    schreibt einen Traceback ins cockpit.log. Das ist kein Fehler."""
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return
+        super().handle_error(request, client_address)
+
+
+class _BodyReader:
+    """rfile, begrenzt auf Content-Length. Was ein Handler nicht liest (frueher
+    Fehler-Ausstieg, Routen ohne Body-Auswertung wie /api/term/restart), wird
+    danach verworfen. Sonst laege der Rest auf der Keep-Alive-Verbindung und der
+    Server laese ihn als naechste Anfrage ("Bad request syntax")."""
+
+    def __init__(self, raw, length):
+        self.raw, self.left = raw, max(0, length)
+
+    def read(self, size=-1):
+        if self.left <= 0:
+            return b""
+        if size is None or size < 0 or size > self.left:
+            size = self.left
+        data = self.raw.read(size)
+        self.left -= len(data)
+        return data
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -925,6 +955,27 @@ class Handler(BaseHTTPRequestHandler):
 
     # --- POST --------------------------------------------------------------
     def do_POST(self):
+        raw = self.rfile
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            length = 0
+        self.rfile = _BodyReader(raw, length)
+        try:
+            self._do_POST()
+        finally:
+            rest = self.rfile.left
+            self.rfile = raw
+            if rest > 0:
+                if rest <= 1024 * 1024:
+                    try:
+                        raw.read(rest)
+                    except OSError:
+                        self.close_connection = True
+                else:
+                    self.close_connection = True
+
+    def _do_POST(self):
         parsed = urlparse(self.path)
         route = parsed.path
         try:
@@ -2078,14 +2129,14 @@ def main():
     # Windows: SO_REUSEADDR erlaubt dort einen ZWEITEN Server auf demselben
     # belegten Port (Anfragen landen dann zufaellig). TIME_WAIT blockiert den
     # Neustart unter Windows ohnehin nicht.
-    ThreadingHTTPServer.allow_reuse_address = not IS_WINDOWS
+    _Server.allow_reuse_address = not IS_WINDOWS
     # MEDIA-LISTENER auf eigenem Port (14.08.): Chromium deckelt Verbindungen
     # pro (Schema,Host,Port) auf 6. Haupt-Port traegt 4 Video-Elemente +
     # B-Roll-Layer + permanenten Terminal-SSE-Stream = Budget voll; jeder
     # Naht-Seek wartete in der Socket-Queue. Eigener Port = eigene Gruppe.
     media_port = port + 2
     try:
-        media_server = ThreadingHTTPServer(("127.0.0.1", media_port), Handler)
+        media_server = _Server(("127.0.0.1", media_port), Handler)
         media_server.daemon_threads = True
         threading.Thread(target=media_server.serve_forever,
                          name="media-listener", daemon=True).start()
@@ -2098,7 +2149,7 @@ def main():
               "Haupt-Port (6-Socket-Limit teilt sich mit SSE/API)." % (media_port, e),
               flush=True)
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        server = _Server(("127.0.0.1", port), Handler)
     except OSError as e:
         # Port noch echt belegt (anderer laufender Cockpit-Prozess) — klare
         # Ansage statt Traceback, damit der Launcher-Fehler verstaendlich ist.
