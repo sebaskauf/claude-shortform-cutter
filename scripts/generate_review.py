@@ -9,17 +9,18 @@ Proxy-Timecodes zum Direkt-Anspringen. Quellen:
 Usage: generate_review.py <workdir> <segments_repaired.json> <verify_qa.json> <gegenleser.json> <out_md>
 """
 import sys, os, json
+import cutter_platform  # noqa: E402,F401  (Windows: UTF-8, keine Konsolenfenster)
 
 def fmt(t):
     return f"{int(t//60)}:{t%60:04.1f}"
 
 def main():
     workdir, segs_path, qa_path, gg_path, out_md = sys.argv[1:6]
-    doc = json.load(open(segs_path))
+    doc = json.load(open(segs_path, encoding="utf-8"))
     S = doc["segments"]
-    QA = json.load(open(qa_path))
-    gg = json.load(open(gg_path)) if os.path.exists(gg_path) else {"issues": []}
-    words = json.load(open(os.path.join(workdir, "words_aai.json")))
+    QA = json.load(open(qa_path, encoding="utf-8"))
+    gg = json.load(open(gg_path, encoding="utf-8")) if os.path.exists(gg_path) else {"issues": []}
+    words = json.load(open(os.path.join(workdir, "words_aai.json"), encoding="utf-8"))
     widx = {w["id"]: w for w in words}
 
     # Proxy-Zeit: kumulierte Segmentlaengen; source->proxy Mapping
@@ -47,7 +48,7 @@ def main():
 
     # Content-Gaps aus workdir/content_gaps.json (pro Video, nicht hardcoden!)
     gaps_path = os.path.join(workdir, "content_gaps.json")
-    gaps = (json.load(open(gaps_path)).get("gaps", [])
+    gaps = (json.load(open(gaps_path, encoding="utf-8")).get("gaps", [])
             if os.path.exists(gaps_path) else [])
     if gaps:
         lines.append("## 🔴 WICHTIG: Content-Gaps im Rohmaterial")
@@ -103,7 +104,7 @@ def main():
     lines.append(f"Gesamt: {len(S)} Segmente · {len(repairs)} Auto-Repairs · "
                  f"{len(fails_now)} Graufälle · {len(checks)} Feinschliff-Kandidaten")
 
-    open(out_md, "w").write("\n".join(lines) + "\n")
+    open(out_md, "w", encoding="utf-8").write("\n".join(lines) + "\n")
     print(f"[review] {out_md} geschrieben: {len(fails_now)} Graufälle, "
           f"{len(checks)} Feinschliff, {n_da} Dead-Air >20s")
 

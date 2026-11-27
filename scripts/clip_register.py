@@ -18,6 +18,7 @@ Aufruf:
   clip_register.py <workdir> [--verify]
 """
 import json, os, sys, datetime
+import cutter_platform  # noqa: E402,F401  (Windows: UTF-8, keine Konsolenfenster)
 
 def load(workdir, name, default=None):
     p = os.path.join(workdir, name)

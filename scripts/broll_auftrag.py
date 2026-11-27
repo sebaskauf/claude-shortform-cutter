@@ -17,6 +17,7 @@ Aufruf:
   broll_auftrag.py <workdir> [--json]
 """
 import json, os, subprocess, sys, datetime
+import cutter_platform  # noqa: E402,F401  (Windows: UTF-8, keine Konsolenfenster)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BEAT_DUR = 5.0
@@ -25,7 +26,7 @@ BEAT_DUR = 5.0
 def clips_lesen(workdir):
     """clips.json holen; wenn es fehlt oder veraltet ist, neu erzeugen."""
     subprocess.run([sys.executable, os.path.join(HERE, "clip_register.py"), workdir],
-                   check=True, capture_output=True, text=True)
+                   check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
     with open(os.path.join(workdir, "clips.json"), encoding="utf-8") as f:
         return json.load(f)
 

@@ -28,9 +28,11 @@ import subprocess
 import sys
 import time
 
-for _p in ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"):
-    if os.path.isdir(_p) and _p not in os.environ.get("PATH", "").split(":"):
-        os.environ["PATH"] = _p + ":" + os.environ.get("PATH", "")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cutter_platform import extend_tool_path, replace_file  # noqa: E402
+
+# Homebrew (macOS) bzw. winget/Chocolatey/Scoop (Windows), mit os.pathsep.
+extend_tool_path()
 
 OK, WARN, FAIL = "  OK  ", " WARN ", " FAIL "
 befunde = []
@@ -44,7 +46,7 @@ def sag(status, text):
 
 def lade(p, default=None):
     try:
-        with open(p) as f:
+        with open(p, encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return default
@@ -66,13 +68,13 @@ def schreibe_atomar(pfad, obj):
     tmp = pfad + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, pfad)
+    replace_file(tmp, pfad)
 
 
 def dauer(f):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
                         "format=duration", "-of", "csv=p=0", f],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     return float((r.stdout or "0").strip() or 0)
 
 

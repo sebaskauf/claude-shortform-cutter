@@ -11,6 +11,7 @@ Konventionen:
 """
 import numpy as np
 import soundfile as sf
+import cutter_platform  # noqa: E402,F401  (Windows: UTF-8, keine Konsolenfenster)
 
 CLICK_S = 0.030
 RUN_MIN_S = 0.015   # Sprach-Run muss >=15ms sein um als Sprache zu zaehlen

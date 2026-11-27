@@ -26,11 +26,14 @@ Usage: cut_v5.py <src_video> <segments_v5.json> <out.mp4> [proxy|final]
 """
 import sys, os, json, subprocess, tempfile, importlib.util
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cutter_platform import ffconcat_file_line, hardware_encoders, replace_file  # noqa: E402
+
 BATCH = 25
 FADE_S = 0.012
 
 def run(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         sys.stderr.write(r.stderr[-3000:]); raise SystemExit("ffmpeg failed")
     return r
@@ -46,7 +49,7 @@ def _render_via_split(src, segs_path, out_mp4, mode):
     rr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(rr)
 
-    segs = [dict(s) for s in json.load(open(segs_path))["segments"] if s["out"] > s["in"]]
+    segs = [dict(s) for s in json.load(open(segs_path, encoding="utf-8"))["segments"] if s["out"] > s["in"]]
     for s in segs:
         s.setdefault("gain_db", 0.0)
         s["jcut"] = 0.0
@@ -69,7 +72,7 @@ def main():
 
     print("[cutv5] WARNUNG: Legacy-concat-Pfad aktiv — erzeugt bei VFR-Quellen "
           "ein kaputtes PTS-Raster (verify_render FAIL).", flush=True)
-    S = json.load(open(segs_path))["segments"]
+    S = json.load(open(segs_path, encoding="utf-8"))["segments"]
     segs = [(s["in"], s["out"]) for s in S]
 
     if mode == "proxy":
@@ -77,7 +80,9 @@ def main():
         venc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]
     else:
         vf_extra = ""
-        venc = ["-c:v", "hevc_videotoolbox", "-q:v", "55", "-tag:v", "hvc1", "-pix_fmt", "yuv420p"]
+        venc = (["-c:v", "hevc_videotoolbox", "-q:v", "55", "-tag:v", "hvc1", "-pix_fmt", "yuv420p"]
+                if hardware_encoders()
+                else ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p"])
 
     keep = sum(e - s for s, e in segs)
     print(f"[cutv5] {len(segs)} Segmente, {keep:.0f}s, mode={mode}", flush=True)
@@ -100,10 +105,10 @@ def main():
         print(f"[cutv5]   Batch {bi//BATCH+1}/{(len(segs)+BATCH-1)//BATCH}", flush=True)
 
     if len(batches) == 1:
-        os.replace(batches[0], out_mp4)
+        replace_file(batches[0], out_mp4)
     else:
         lst = os.path.join(tmp, "l.txt")
-        open(lst, "w").write("".join(f"file '{b}'\n" for b in batches))
+        open(lst, "w", encoding="utf-8").write("".join(ffconcat_file_line(b) for b in batches))
         run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
              "-i", lst, "-c", "copy", out_mp4])
     print(f"[cutv5] FERTIG -> {out_mp4}", flush=True)

@@ -18,6 +18,9 @@ Aufruf:
   audio_sync.py <video> <mikrofon-audio> <workdir> [--nur-messen]
 """
 import json, os, subprocess, sys, tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cutter_platform import detached_process_options, replace_file  # noqa: E402
 import numpy as np
 
 SR_GROB = 100          # Huellkurve
@@ -25,7 +28,7 @@ SR_FEIN = 48000
 
 
 def run(cmd, label):
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         sys.stderr.write((r.stderr or "")[-2000:])
         raise SystemExit(f"[audio_sync] {label} fehlgeschlagen")
@@ -193,7 +196,7 @@ def main():
         ["-map", "0:v:0", "-map", "[aout]",
          "-c:v", "copy", "-c:a", "aac", "-b:a", "256k",
          "-shortest", "-f", "mov", tmp_ziel], "Master bauen")
-    os.replace(tmp_ziel, ziel)
+    replace_file(tmp_ziel, ziel)
     gr = os.path.getsize(ziel) / 1048576
     print(f"[audio_sync] Master mit Mikrofon-Ton: {ziel} ({gr:.0f} MB)")
     print("[audio_sync] Kamera-Ton ist ersetzt, nicht gemischt.")
@@ -215,7 +218,7 @@ def main():
     # Das kostete frueher 12 Minuten Wartezeit.
     proxy = os.path.join(workdir, "edit_intra_main.mp4")
     if not os.path.exists(proxy):
-        log = open(os.path.join(workdir, "proxy_bau.log"), "w")
+        log = open(os.path.join(workdir, "proxy_bau.log"), "w", encoding="utf-8")
         subprocess.Popen(
             ["ffmpeg", "-hide_banner", "-y", "-i", ziel,
              "-vf", "scale=1080:-2",
@@ -223,7 +226,7 @@ def main():
              "-preset", "veryfast", "-tune", "fastdecode",
              "-r", "30", "-fps_mode", "cfr", "-c:a", "copy",
              "-movflags", "+faststart", "-f", "mp4", proxy + ".part"],
-            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            stdout=log, stderr=subprocess.STDOUT, **detached_process_options())
         print("[audio_sync] Playback-Proxy laeuft im Hintergrund "
               "(1080 breit, jedes Bild ein Keyframe) — Umbenennen per "
               "proxy_fertig.py, wenn er durch ist", flush=True)

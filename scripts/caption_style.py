@@ -16,13 +16,19 @@ Stil kommt aus sf_layout.json -> "caption":
   box_radius  Eckenradius der Box
 """
 import os
+import sys
 from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cutter_platform import font_path  # noqa: E402
 
 _ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "fonts")
 _INTER = os.path.join(_ASSETS, "Inter-Black.ttf")
 
 DEFAULT = {
-    "font": _INTER if os.path.exists(_INTER) else "/System/Library/Fonts/Supplemental/Arial Black.ttf",
+    # Inter liegt im Repo; ohne sie die Arial Black des Systems (macOS- oder
+    # Windows-Pfad, je nachdem was existiert).
+    "font": _INTER if os.path.exists(_INTER) else font_path(None, "black"),
     "size": 62, "uppercase": True,
     "text": [255, 255, 255], "stroke": 6, "stroke_color": [0, 0, 0],
     "shadow": 0, "hot_style": "box", "hot": [212, 67, 106], "box_radius": 12,

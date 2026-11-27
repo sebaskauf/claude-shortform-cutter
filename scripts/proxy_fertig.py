@@ -11,11 +11,14 @@ Aufruf:  proxy_fertig.py <workdir> [--warte-max-sekunden N]
 """
 import os, subprocess, sys, time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cutter_platform import replace_file  # noqa: E402
+
 
 def dauer(p):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
                         "format=duration", "-of", "default=nw=1:nk=1", p],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     try:
         return float(r.stdout.strip())
     except ValueError:
@@ -53,7 +56,7 @@ def main():
     if d_soll and abs(d_ist - d_soll) > 1.0:
         print(f"[proxy] ⚠ Dauer weicht ab: {d_ist:.1f}s gegen {d_soll:.1f}s — nicht umbenannt")
         return
-    os.replace(teil, ziel)
+    replace_file(teil, ziel)
     print(f"[proxy] fertig: {os.path.getsize(ziel)/1048576:.0f} MB, {d_ist:.1f}s")
 
 

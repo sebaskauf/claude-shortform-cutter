@@ -33,6 +33,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from cutter_platform import replace_file  # noqa: E402
 import rerender as rr  # noqa: E402  (Achse + pause_map — EINE Implementierung)
 
 # --- CapCut-Parameter -------------------------------------------------------
@@ -198,7 +199,7 @@ def main():
     tmp = dst + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(caps, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, dst)
+    replace_file(tmp, dst)
     print(f"[captions] geschrieben: {dst}")
 
 

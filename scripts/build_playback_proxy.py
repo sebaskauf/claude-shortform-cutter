@@ -26,6 +26,9 @@ import os
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cutter_platform import replace_file  # noqa: E402
+
 
 def probe_starts(f):
     out = {}
@@ -33,7 +36,7 @@ def probe_starts(f):
         for line in subprocess.check_output(
                 ["ffprobe", "-v", "error", "-show_entries",
                  "stream=codec_type,start_time", "-of", "csv=p=0", f],
-                text=True).strip().splitlines():
+                text=True, encoding="utf-8", errors="replace").strip().splitlines():
             p = line.split(",")
             if len(p) >= 2:
                 try:
@@ -49,7 +52,7 @@ def probe_dur(f):
     try:
         return float(subprocess.check_output(
             ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-             "-of", "csv=p=0", f], text=True).strip().splitlines()[0])
+             "-of", "csv=p=0", f], text=True, encoding="utf-8", errors="replace").strip().splitlines()[0])
     except Exception:
         return None
 
@@ -63,7 +66,7 @@ def encode(src, dst, gop, extra_audio):
           ["-movflags", "+faststart", "-f", "mp4", part]
     print("[proxy] encode:", os.path.basename(src), "->", os.path.basename(dst), flush=True)
     subprocess.run(cmd, check=True)
-    os.replace(part, dst)
+    replace_file(part, dst)
 
 
 def fix_start_relation(src, dst):
@@ -79,7 +82,7 @@ def fix_start_relation(src, dst):
     subprocess.run(["ffmpeg", "-v", "error", "-itsoffset", str(off), "-i", dst,
                     "-i", dst, "-map", "0:v", "-map", "1:a", "-c", "copy",
                     "-movflags", "+faststart", "-f", "mp4", "-y", tmp], check=True)
-    os.replace(tmp, dst)
+    replace_file(tmp, dst)
     p2 = probe_starts(dst)
     ist2 = p2.get("video", 0.0) - p2.get("audio", 0.0)
     print(f"[proxy] nach Korrektur-Remux: {ist2*1000:+.0f} ms", flush=True)
@@ -103,7 +106,7 @@ def broll_sources(wd):
     p = os.path.join(wd, "broll_sync.json")
     if os.path.exists(p):
         try:
-            doc = json.load(open(p)) or {}
+            doc = json.load(open(p, encoding="utf-8")) or {}
         except Exception:
             doc = {}
     srcs = doc.get("sources") or ([doc] if doc.get("file") else [])
@@ -127,7 +130,7 @@ def main():
     ck = os.path.join(wd, "cockpit.json")
     if os.path.exists(ck):
         try:
-            src = (json.load(open(ck)) or {}).get("src_video")
+            src = (json.load(open(ck, encoding="utf-8")) or {}).get("src_video")
         except Exception:
             pass
     if not src or not os.path.exists(src):

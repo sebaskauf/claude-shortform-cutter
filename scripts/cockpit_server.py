@@ -2,17 +2,16 @@
 """Cut-Cockpit — lokaler Review-Server fuer den V5-Video-Cutter.
 
 Start:
-    .venv312/bin/python scripts/cockpit_server.py <workdir> <segments_json> <qa_json> [port=8766]
+    .venv312/bin/python scripts/cockpit_server.py <workdir> <segments_json> <qa_json> [port=8766] [quellvideo]
+    (Windows: .venv312\\Scripts\\python statt .venv312/bin/python)
 
 Serviert ein self-contained Frontend (scripts/cockpit/index.html), liest die
 Cut-Entscheidungen + QA-Report und schreibt Nach-Cut-Overrides atomar zurueck.
 Nur Python-Stdlib + numpy/soundfile.
 """
 import base64
-import fcntl
 import json
 import os
-import pty
 import queue
 import re
 import shlex
@@ -21,9 +20,28 @@ import signal
 import struct
 import subprocess
 import sys
-import termios
 import threading
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cutter_platform import (IS_WINDOWS, claude_command, detached_process_options,  # noqa: E402
+                             extend_tool_path, open_shared_read, port_in_use_hint,
+                             replace_file)
+
+if IS_WINDOWS:
+    # Windows: ConPTY ueber pywinpty (requirements.txt, nur win32). Kein tmux,
+    # kein fork. Fehlt pywinpty, bleibt die Claude-Spalte mit Hinweis leer,
+    # das Cockpit selbst laeuft weiter.
+    try:
+        import winpty  # type: ignore
+    except ImportError:  # pragma: no cover
+        winpty = None
+    fcntl = pty = termios = None
+else:
+    import fcntl
+    import pty
+    import termios
+    winpty = None
 # ---------------------------------------------------------------------------
 # PATH-Reparatur (28.07.2026) — MUSS vor jedem subprocess-Aufruf stehen.
 # Das Obsidian-Plugin startet uns mit PATH=/usr/bin:/bin:/usr/sbin:/sbin.
@@ -40,14 +58,9 @@ import time
 # npm-global-Pfad), endete das in `command not found: claude`. Der Prozess
 # starb sofort, hinterliess einen Zombie, und im Cockpit blieb die rechte
 # Spalte einfach leer.
-_HOME = os.path.expanduser("~")
-for _p in ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin",
-           "/opt/homebrew/sbin",
-           os.path.join(_HOME, ".npm-global/bin"),
-           os.path.join(_HOME, ".local/bin"),
-           os.path.join(_HOME, "bin")):
-    if os.path.isdir(_p) and _p not in os.environ.get("PATH", "").split(":"):
-        os.environ["PATH"] = _p + ":" + os.environ.get("PATH", "")
+# 27.11.2026: dieselben Ordner plus winget/Chocolatey/Scoop unter Windows,
+# getrennt mit os.pathsep (";" unter Windows) statt fest ":".
+extend_tool_path()
 
 
 def tool_health():
@@ -175,7 +188,7 @@ def broll_sync_info():
     if _BROLL_SYNC["info"] is not None and _BROLL_SYNC["mtime"] == mtime:
         return _BROLL_SYNC["info"]
     try:
-        cfg = json.load(open(path))
+        cfg = json.load(open(path, encoding="utf-8"))
         raw = cfg.get("sources")
         if raw is None:
             raw = [{"name": None, "file": cfg.get("file"),
@@ -187,7 +200,7 @@ def broll_sync_info():
                 continue
             r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
                                 "format=duration", "-of", "csv=p=0", f],
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
             dur = float((r.stdout or "0").strip() or 0)
             off = float(s.get("src_offset", 0))
             win = s.get("window") or [off, off + dur]
@@ -281,7 +294,7 @@ def write_overrides_atomic(ovr):
             json.dump(ovr, f, ensure_ascii=False, indent=2)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        replace_file(tmp, path)
 
 
 def seg_edges(seg_idx, segments, ovr):
@@ -368,7 +381,7 @@ def compute_peaks():
             tmp = cache_path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as cf:
                 json.dump(data, cf)
-            os.replace(tmp, cache_path)
+            replace_file(tmp, cache_path)
         except OSError:
             pass
         _PEAKS["data"] = data
@@ -384,6 +397,7 @@ def compute_peaks():
 TERM = {
     "fd": None,
     "pid": None,
+    "wproc": None,      # Windows: winpty.PtyProcess statt fd/pid
     "buf": b"",
     "subs": [],
     "lock": threading.Lock(),
@@ -411,6 +425,16 @@ TERM_PROVIDERS = ("claude",)
 # --------------------------------------------------------------------------
 
 
+def _tmux():
+    """tmux-Pfad oder None. Unter Windows nie: dort gibt es kein /bin/zsh und
+    kein fork, ein tmux aus MSYS2/Cygwin im PATH wuerde nur scheitern."""
+    return None if IS_WINDOWS else shutil.which("tmux")
+
+
+def _login_shell():
+    return "/bin/zsh" if os.path.exists("/bin/zsh") else "/bin/sh"
+
+
 def tmux_session_name(workdir=None):
     import re as _re
     base = os.path.basename(os.path.abspath(workdir or CFG["workdir"]))
@@ -418,7 +442,7 @@ def tmux_session_name(workdir=None):
 
 
 def tmux_has_session(name):
-    tb = shutil.which("tmux")
+    tb = _tmux()
     if not tb:
         return False
     try:
@@ -432,7 +456,7 @@ def tmux_has_session(name):
 
 def tmux_ensure_session(name, cols, rows, claude_bin):
     """Legt die detachte Projekt-Session an, falls sie fehlt. True = ok."""
-    tb = shutil.which("tmux")
+    tb = _tmux()
     if not tb or not claude_bin:
         return False
     if tmux_has_session(name):
@@ -453,7 +477,7 @@ def tmux_ensure_session(name, cols, rows, claude_bin):
              "-e", "CUTTER_WORKDIR=%s" % os.path.abspath(CFG["workdir"]),
              "-e", "CUTTER_PROJECT=%s" % os.path.basename(os.path.abspath(CFG["workdir"])),
              "-e", "TERM=xterm-256color",
-             "/bin/zsh", "-lc", inner],
+             _login_shell(), "-lc", inner],
             check=True, capture_output=True, timeout=10)
         # tmux-Statusleiste aus: im Cockpit soll es wie ein nacktes Claude
         # aussehen, nicht wie ein Terminal-Multiplexer.
@@ -471,14 +495,14 @@ def tmux_ensure_session(name, cols, rows, claude_bin):
 def agent_sessions_info():
     """Alle laufenden cutter-* Sessions + ihr Status (fuer Badge/Uebersicht)."""
     out = []
-    tb = shutil.which("tmux")
+    tb = _tmux()
     if not tb:
         return out
     try:
         r = subprocess.run(
             [tb, "list-sessions", "-F",
              "#{session_name}|#{session_created}|#{session_attached}"],
-            capture_output=True, text=True, timeout=5)
+            capture_output=True, text=True, timeout=5, encoding="utf-8", errors="replace")
     except Exception:
         return out
     if r.returncode != 0:
@@ -501,7 +525,79 @@ def agent_sessions_info():
     return out
 
 
+def _term_set_message(text):
+    """Hinweis in der Claude-Spalte, ohne einen Prozess zu starten."""
+    TERM["buf"] = text.replace("\n", "\r\n").encode("utf-8")
+    TERM["alive"] = False
+
+
+def term_start_windows(cols=120, rows=32):
+    """Windows: claude direkt in einer ConPTY (pywinpty). Keine Persistenz
+    ueber Projektwechsel (kein tmux), Auftraege enden mit dem Cockpit."""
+    with TERM["lock"]:
+        if TERM["alive"]:
+            return
+        if winpty is None:
+            _term_set_message(
+                "\n  Die Claude-Spalte braucht unter Windows das Paket pywinpty.\n"
+                "  Installieren: .venv312\\Scripts\\python -m pip install -r requirements.txt\n"
+                "  Das Cockpit selbst funktioniert auch ohne.\n")
+            return
+        cmd = claude_command()
+        if not cmd:
+            _term_set_message(
+                "\n  claude wurde nicht gefunden.\n\n  PATH: %s\n\n"
+                "  Schneiden geht trotzdem: im Chat mit dem Agenten shortform-cutter.\n"
+                % os.environ.get("PATH", ""))
+            return
+        env = dict(os.environ)
+        env["CUTTER_WORKDIR"] = os.path.abspath(CFG["workdir"])
+        env["CUTTER_PROJECT"] = os.path.basename(os.path.abspath(CFG["workdir"]))
+        env["TERM"] = "xterm-256color"
+        try:
+            proc = winpty.PtyProcess.spawn(
+                cmd + ["--agent", TERM_AGENT], cwd=os.path.dirname(HERE), env=env,
+                dimensions=(max(5, min(200, int(rows))), max(20, min(500, int(cols)))))
+        except Exception as e:  # noqa: BLE001
+            _term_set_message("\n  Terminalstart fehlgeschlagen: %s\n" % (e,))
+            return
+        TERM["wproc"] = proc
+        TERM["pid"] = proc.pid
+        TERM["fd"] = None
+        TERM["buf"] = b""
+        TERM["alive"] = True
+        TERM["tmux"] = False
+    threading.Thread(target=_term_reader_windows, args=(proc,), daemon=True).start()
+
+
+def _term_reader_windows(proc):
+    while True:
+        try:
+            chunk = proc.read(65536)
+        except (EOFError, ConnectionAbortedError, OSError):
+            chunk = ""
+        if not chunk:
+            break
+        data = chunk.encode("utf-8", "replace") if isinstance(chunk, str) else chunk
+        with TERM["lock"]:
+            if TERM["wproc"] is not proc:
+                return
+            TERM["buf"] = (TERM["buf"] + data)[-TERM_BUF_MAX:]
+            subs = list(TERM["subs"])
+        for q in subs:
+            q.put(data)
+    with TERM["lock"]:
+        if TERM["wproc"] is not proc:
+            return
+        TERM["alive"] = False
+        subs = list(TERM["subs"])
+    for q in subs:
+        q.put(None)
+
+
 def term_start(cols=120, rows=32):
+    if IS_WINDOWS:
+        return term_start_windows(cols, rows)
     with TERM["lock"]:
         if TERM["alive"]:
             return
@@ -509,7 +605,7 @@ def term_start(cols=120, rows=32):
         # nicht-interaktive Login-Shell liest .zprofile, aber NICHT .zshrc —
         # dort steht bei npm-global-Installationen aber der Pfad zu `claude`.
         claude_bin = shutil.which("claude")
-        tmux_bin = shutil.which("tmux")
+        tmux_bin = _tmux()
         sess = tmux_session_name()
         # PERSISTENZ: Session detached anlegen (oder vorhandene weiternutzen),
         # das PTY hier ist nur noch der Attach-Client. Faellt tmux aus,
@@ -518,28 +614,11 @@ def term_start(cols=120, rows=32):
         use_tmux = bool(tmux_bin) and tmux_ensure_session(sess, cols, rows, claude_bin)
         pid, fd = pty.fork()
         if pid == 0:
-            # Kind: Attach-Client bzw. Fallback-claude im Login-Shell-Kontext
-            os.chdir(os.path.dirname(HERE))
-            os.environ["TERM"] = "xterm-256color"
-            # Hooks (cutter_session_hook.py) brauchen den Projekt-Kontext auch
-            # im Fallback-Pfad:
-            os.environ["CUTTER_WORKDIR"] = os.path.abspath(CFG["workdir"])
-            if use_tmux:
-                os.execvp(tmux_bin, [tmux_bin, "attach-session", "-t", "=" + sess])
-            if not claude_bin:
-                # Nicht still sterben — sonst bleibt die rechte Spalte leer und
-                # niemand weiss warum (genau so ist es am 31.07. passiert).
-                sys.stdout.write(
-                    "\r\n  claude wurde nicht gefunden.\r\n\r\n"
-                    "  PATH: %s\r\n\r\n"
-                    "  Erwartet z.B. unter ~/.npm-global/bin/claude.\r\n"
-                    "  Cockpit-Server mit vollem PATH neu starten.\r\n" %
-                    os.environ.get("PATH", ""))
-                sys.stdout.flush()
-                time.sleep(3600)
+            try:
+                _term_child(use_tmux, tmux_bin, sess, claude_bin)
+            finally:
+                # Nie in den Server-Code zurueckfallen (Kopie des Servers nach fork).
                 os._exit(1)
-            os.execvp("/bin/zsh", ["/bin/zsh", "-lc",
-                                   "%s --agent %s" % (shlex.quote(claude_bin), TERM_AGENT)])
         TERM["fd"] = fd
         TERM["pid"] = pid
         TERM["buf"] = b""
@@ -547,6 +626,33 @@ def term_start(cols=120, rows=32):
         TERM["tmux"] = use_tmux
     term_resize(cols, rows)
     threading.Thread(target=_term_reader, daemon=True).start()
+
+
+def _term_child(use_tmux, tmux_bin, sess, claude_bin):
+    """Laeuft im Kind nach pty.fork: tmux-Attach oder claude in der Login-Shell."""
+    # Kind: Attach-Client bzw. Fallback-claude im Login-Shell-Kontext
+    os.chdir(os.path.dirname(HERE))
+    os.environ["TERM"] = "xterm-256color"
+    # Hooks (cutter_session_hook.py) brauchen den Projekt-Kontext auch
+    # im Fallback-Pfad:
+    os.environ["CUTTER_WORKDIR"] = os.path.abspath(CFG["workdir"])
+    if use_tmux:
+        os.execvp(tmux_bin, [tmux_bin, "attach-session", "-t", "=" + sess])
+    if not claude_bin:
+        # Nicht still sterben — sonst bleibt die rechte Spalte leer und
+        # niemand weiss warum (genau so ist es am 31.07. passiert).
+        sys.stdout.write(
+            "\r\n  claude wurde nicht gefunden.\r\n\r\n"
+            "  PATH: %s\r\n\r\n"
+            "  Erwartet z.B. unter ~/.npm-global/bin/claude.\r\n"
+            "  Cockpit-Server mit vollem PATH neu starten.\r\n" %
+            os.environ.get("PATH", ""))
+        sys.stdout.flush()
+        time.sleep(3600)
+        os._exit(1)
+    shell = _login_shell()
+    os.execvp(shell, [shell, "-lc",
+                      "%s --agent %s" % (shlex.quote(claude_bin), TERM_AGENT)])
 
 
 def _term_reader():
@@ -591,6 +697,13 @@ def term_state():
 
 
 def term_resize(cols, rows):
+    proc = TERM.get("wproc")
+    if proc is not None:
+        try:
+            proc.setwinsize(max(5, min(200, int(rows))), max(20, min(500, int(cols))))
+        except (OSError, EOFError, ValueError, TypeError):
+            pass
+        return
     if TERM["fd"] is None:
         return
     try:
@@ -600,6 +713,15 @@ def term_resize(cols, rows):
 
 
 def term_write(data):
+    proc = TERM.get("wproc")
+    if proc is not None:
+        if not TERM["alive"]:
+            return False
+        try:
+            proc.write(data.decode("utf-8", "replace"))
+            return True
+        except (OSError, EOFError):
+            return False
     if TERM["fd"] is None or not TERM["alive"]:
         return False
     try:
@@ -614,7 +736,17 @@ def term_kill():
     # Claude darin laufen weiter. Fuer das echte Beenden: term_kill_session().
     with TERM["lock"]:
         pid = TERM["pid"]
+        proc = TERM.get("wproc")
+        TERM["wproc"] = None
         TERM["alive"] = False
+    if proc is not None:
+        # Windows: os.kill wuerde hier hart beenden; terminate schliesst die
+        # ConPTY sauber und nimmt claude mit.
+        try:
+            proc.terminate(force=True)
+        except Exception:  # noqa: BLE001
+            pass
+        return
     if pid:
         try:
             os.kill(pid, signal.SIGTERM)
@@ -625,7 +757,7 @@ def term_kill():
 def term_kill_session():
     """Beendet die persistente Agent-Session dieses Projekts WIRKLICH."""
     term_kill()
-    tb = shutil.which("tmux")
+    tb = _tmux()
     sess = tmux_session_name()
     if tb:
         try:
@@ -647,9 +779,9 @@ def term_kill_session():
         p = os.path.join(CFG["workdir"], "agent_status.json")
         st = load_json(p, {}) or {}
         st.update({"status": "beendet", "ts": time.strftime("%Y-%m-%d %H:%M:%S")})
-        with open(p + ".tmp", "w") as f:
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
             json.dump(st, f, ensure_ascii=False)
-        os.replace(p + ".tmp", p)
+        replace_file(p + ".tmp", p)
     except Exception:
         pass
 
@@ -779,7 +911,9 @@ class Handler(BaseHTTPRequestHandler):
             if route.startswith("/vendor/"):
                 return self.serve_vendor(route)
             self._send_json({"error": "not found", "path": route}, HTTPStatus.NOT_FOUND)
-        except BrokenPipeError:
+        except ConnectionError:
+            # BrokenPipe (macOS) und ConnectionAborted/Reset (Windows, jeder
+            # abgebrochene Video-Seek): kein Fehler, kein Traceback im Log.
             pass
         except Exception as e:  # noqa: BLE001
             import traceback
@@ -825,7 +959,9 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/term/provider":
                 return self.term_provider_route()
             self._send_json({"error": "not found", "path": route}, HTTPStatus.NOT_FOUND)
-        except BrokenPipeError:
+        except ConnectionError:
+            # BrokenPipe (macOS) und ConnectionAborted/Reset (Windows, jeder
+            # abgebrochene Video-Seek): kein Fehler, kein Traceback im Log.
             pass
         except Exception as e:  # noqa: BLE001
             import traceback
@@ -953,7 +1089,7 @@ class Handler(BaseHTTPRequestHandler):
         reqdir = os.path.join(CFG["workdir"], "broll_requests")
         os.makedirs(reqdir, exist_ok=True)
         path = os.path.join(reqdir, "req-%s.json" % time.strftime("%Y%m%d-%H%M%S"))
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(brief, f, ensure_ascii=False, indent=1)
 
         kurz = (brief["gesagt_im_bereich"] or "")[:110].replace('"', "'")
@@ -1310,7 +1446,7 @@ class Handler(BaseHTTPRequestHandler):
         chunk = 256 * 1024
         remaining = length
         try:
-            with open(path, "rb") as f:
+            with open_shared_read(path) as f:
                 f.seek(start)
                 while remaining > 0:
                     buf = f.read(min(chunk, remaining))
@@ -1318,7 +1454,7 @@ class Handler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(buf)
                     remaining -= len(buf)
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:
             pass
 
     MEDIEN_MAX = 400 * 1024 * 1024      # 400 MB je Datei
@@ -1381,7 +1517,7 @@ class Handler(BaseHTTPRequestHandler):
             os.remove(tmp)
             return self._send_json({"error": "Upload abgebrochen"},
                                    HTTPStatus.INTERNAL_SERVER_ERROR)
-        os.replace(tmp, ziel)
+        replace_file(tmp, ziel)
         print("[cockpit] %s importiert: %s (%.1f MB)"
               % (ziel_art, os.path.basename(ziel), length / 1048576.0), flush=True)
         antwort = {"ok": True, "name": os.path.basename(ziel), "file": ziel,
@@ -1474,7 +1610,7 @@ class Handler(BaseHTTPRequestHandler):
         tmp = lay_p + ".part"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(lay, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, lay_p)
+        replace_file(tmp, lay_p)
         print("[cockpit] First Frame gesetzt: %s" % name, flush=True)
         return self._send_json({"ok": True, "kandidaten": self.first_frame_kandidaten()})
 
@@ -1492,7 +1628,7 @@ class Handler(BaseHTTPRequestHandler):
             self.rfile.read(length)
         r = subprocess.run(
             [sys.executable, os.path.join(HERE, "broll_auftrag.py"),
-             CFG["workdir"], "--json"], capture_output=True, text=True, timeout=120)
+             CFG["workdir"], "--json"], capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace")
         if r.returncode != 0:
             return self._send_json({"error": (r.stdout + r.stderr)[-500:]},
                                    HTTPStatus.INTERNAL_SERVER_ERROR)
@@ -1527,7 +1663,7 @@ class Handler(BaseHTTPRequestHandler):
         # der Auftrag stand dann im Eingabefeld, ohne je zu starten (03.09.).
         brief = subprocess.run(
             [sys.executable, os.path.join(HERE, "broll_brief.py"),
-             CFG["workdir"], "--offen-nur"], capture_output=True, text=True, timeout=60)
+             CFG["workdir"], "--offen-nur"], capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
         text = brief.stdout.strip() if brief.returncode == 0 else ""
         if not text:
             return self._send_json({"error": "Auftragsbrief leer"},
@@ -1553,15 +1689,18 @@ class Handler(BaseHTTPRequestHandler):
         # der broll-ersteller bringt seinen eigenen mit (auto).
         log_p = os.path.join(CFG["workdir"], "broll_lauf.log")
         gesendet = False
+        # claude_command(): absoluter Pfad, unter Windows claude.cmd ueber
+        # cmd.exe (CreateProcess startet .cmd nicht direkt).
+        claude_cmd = claude_command() or ["claude"]
         try:
             with open(log_p, "w", encoding="utf-8") as log:
                 subprocess.Popen(
-                    ["claude", "-p",
+                    claude_cmd + ["-p",
                      "--agent", "broll-ersteller",
                      "--settings", '{"disableAllHooks": true}',
                      "--strict-mcp-config", "--mcp-config", '{"mcpServers": {}}'],
                     stdin=open(brief_p, "rb"), stdout=log, stderr=subprocess.STDOUT,
-                    cwd=os.path.dirname(HERE), start_new_session=True)
+                    cwd=os.path.dirname(HERE), **detached_process_options())
             gesendet = True
         except Exception as e:
             print("[cockpit] broll-ersteller-Start fehlgeschlagen: %r" % e, flush=True)
@@ -1584,7 +1723,7 @@ class Handler(BaseHTTPRequestHandler):
             self.rfile.read(length)
         r = subprocess.run(
             [sys.executable, os.path.join(HERE, "broll_auftrag.py"),
-             CFG["workdir"], "--json"], capture_output=True, text=True, timeout=120)
+             CFG["workdir"], "--json"], capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace")
         if r.returncode != 0:
             return self._send_json({"error": (r.stdout + r.stderr)[-500:]},
                                    HTTPStatus.INTERNAL_SERVER_ERROR)
@@ -1601,7 +1740,7 @@ class Handler(BaseHTTPRequestHandler):
         # ungefragt (Doktrin kein_ungefragtes_rendern).
         brief = subprocess.run(
             [sys.executable, os.path.join(HERE, "broll_brief.py"),
-             CFG["workdir"], "--offen-nur"], capture_output=True, text=True, timeout=60)
+             CFG["workdir"], "--offen-nur"], capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
         doc["brief"] = brief.stdout.strip() if brief.returncode == 0 else ""
         print("[cockpit] B-Roll-Auftrag: %d Auftraege aus %d Clips"
               % (doc.get("auftrag_count", 0), doc.get("clip_count", 0)), flush=True)
@@ -1617,7 +1756,7 @@ class Handler(BaseHTTPRequestHandler):
             self.rfile.read(length)
         r = subprocess.run(
             [sys.executable, os.path.join(HERE, "captions_from_words.py"),
-             CFG["workdir"]], capture_output=True, text=True, timeout=120)
+             CFG["workdir"]], capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace")
         if r.returncode != 0:
             return self._send_json({"error": (r.stdout + r.stderr)[-500:]},
                                    HTTPStatus.INTERNAL_SERVER_ERROR)
@@ -1641,7 +1780,7 @@ class Handler(BaseHTTPRequestHandler):
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(incoming, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        replace_file(tmp, path)
         return self._send_json({"ok": True, "n": len(incoming),
                                 "mtime": os.path.getmtime(path)})
 
@@ -1678,7 +1817,7 @@ class Handler(BaseHTTPRequestHandler):
         if (base_mtime is not None and cur_mtime is not None
                 and abs(float(base_mtime) - cur_mtime) > 1.0):
             side = CFG["overrides_path"].replace(".json", ".CONFLICT-%d.json" % int(cur_mtime))
-            with open(side, "w") as f:
+            with open(side, "w", encoding="utf-8") as f:
                 json.dump(ovr, f, ensure_ascii=False, indent=1)
             print("[cockpit] KONFLIKT: veralteter Tab -> %s" % side, flush=True)
             return self._send_json({"ok": False, "conflict": True, "saved_to": side,
@@ -1881,12 +2020,12 @@ def main():
         if os.path.exists(CFG["audio_path"]) and src_video and os.path.exists(src_video):
             _wav_dur = float(subprocess.check_output(
                 ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                 "-of", "csv=p=0", CFG["audio_path"]], text=True).strip())
+                 "-of", "csv=p=0", CFG["audio_path"]], text=True, encoding="utf-8", errors="replace").strip())
             _a_start, _a_dur = None, None
             for _line in subprocess.check_output(
                     ["ffprobe", "-v", "error", "-show_entries",
                      "stream=codec_type,start_time,duration", "-of", "csv=p=0",
-                     src_video], text=True).strip().splitlines():
+                     src_video], text=True, encoding="utf-8", errors="replace").strip().splitlines():
                 _p = _line.split(",")
                 if len(_p) >= 3 and _p[0] == "audio":
                     try:
@@ -1925,7 +2064,10 @@ def main():
     # Prozess per lsof) haengt der Port kurz im TIME_WAIT — ohne SO_REUSEADDR
     # scheitert der neue Bind mit "Address already in use" und der CUTTER-Tab
     # zeigt nur "cockpit.log pruefen". Mit Reuse bindet der Neustart sofort.
-    ThreadingHTTPServer.allow_reuse_address = True
+    # Windows: SO_REUSEADDR erlaubt dort einen ZWEITEN Server auf demselben
+    # belegten Port (Anfragen landen dann zufaellig). TIME_WAIT blockiert den
+    # Neustart unter Windows ohnehin nicht.
+    ThreadingHTTPServer.allow_reuse_address = not IS_WINDOWS
     # MEDIA-LISTENER auf eigenem Port (14.08.): Chromium deckelt Verbindungen
     # pro (Schema,Host,Port) auf 6. Haupt-Port traegt 4 Video-Elemente +
     # B-Roll-Layer + permanenten Terminal-SSE-Stream = Budget voll; jeder
@@ -1950,7 +2092,7 @@ def main():
         # Port noch echt belegt (anderer laufender Cockpit-Prozess) — klare
         # Ansage statt Traceback, damit der Launcher-Fehler verstaendlich ist.
         print("[cockpit] FEHLER: Port %d belegt (%s). Laeuft schon ein Cockpit? "
-              "Alten Prozess beenden: lsof -ti :%d | xargs kill" % (port, e, port))
+              "Alten Prozess beenden: %s" % (port, e, port_in_use_hint(port)))
         sys.exit(3)
     server.daemon_threads = True
     url = "http://127.0.0.1:%d/" % port

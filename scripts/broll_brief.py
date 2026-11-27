@@ -18,6 +18,7 @@ Aufruf:
   broll_brief.py <workdir> [--offen-nur]
 """
 import json, os, sys
+import cutter_platform  # noqa: E402,F401  (Windows: UTF-8, keine Konsolenfenster)
 
 def main():
     if len(sys.argv) < 2:

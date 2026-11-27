@@ -27,6 +27,7 @@ import json
 import os
 import subprocess
 import sys
+import cutter_platform  # noqa: E402,F401  (Windows: UTF-8, keine Konsolenfenster)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from audio_measure import AudioMap  # noqa: E402
@@ -39,7 +40,7 @@ def probe_audio_start(src):
         out = subprocess.check_output(
             ["ffprobe", "-v", "error", "-show_entries",
              "stream=codec_type,start_time", "-of", "csv=p=0", src],
-            text=True).strip().splitlines()
+            text=True, encoding="utf-8", errors="replace").strip().splitlines()
         for line in out:
             p = line.split(",")
             if len(p) >= 2 and p[0] == "audio":
@@ -53,7 +54,7 @@ def probe_dur(path, what="format=duration"):
     try:
         return float(subprocess.check_output(
             ["ffprobe", "-v", "error", "-show_entries", what,
-             "-of", "csv=p=0", path], text=True).strip().splitlines()[0])
+             "-of", "csv=p=0", path], text=True, encoding="utf-8", errors="replace").strip().splitlines()[0])
     except Exception:
         return None
 
@@ -75,7 +76,7 @@ def main():
     if not src:
         cj = os.path.join(w, "cockpit.json")
         if os.path.exists(cj):
-            src = (json.load(open(cj)) or {}).get("src_video")
+            src = (json.load(open(cj, encoding="utf-8")) or {}).get("src_video")
     aligned, audio_start = None, None
     if src and os.path.exists(src):
         audio_start = probe_audio_start(src)
@@ -85,7 +86,7 @@ def main():
             for line in subprocess.check_output(
                     ["ffprobe", "-v", "error", "-show_entries",
                      "stream=codec_type,duration", "-of", "csv=p=0", src],
-                    text=True).strip().splitlines():
+                    text=True, encoding="utf-8", errors="replace").strip().splitlines():
                 p = line.split(",")
                 if len(p) >= 2 and p[0] == "audio":
                     a_dur = float(p[1])
@@ -118,7 +119,7 @@ def main():
     }
     out = os.path.join(w, "pause_map.json")
     tmp = out + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(doc, f)
     os.replace(tmp, out)
     print(f"[pause_map] {len(pauses)} Pausen -> {out} "

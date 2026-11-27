@@ -27,6 +27,7 @@ _T0 = time.time()   # Renderdauer, damit der Nutzer sie schwarz auf weiss hat
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rerender as _rr  # noqa: E402  (Look-Tabelle — EINE Implementierung)
+from cutter_platform import ffconcat_file_line, font_path, open_path, replace_file  # noqa: E402
 
 WORKDIR = os.path.abspath(sys.argv[1])
 SRC = os.path.abspath(sys.argv[2])
@@ -54,7 +55,7 @@ def load(name, default):
 
 
 def run(cmd, label):
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         sys.stderr.write((r.stderr or "")[-3000:])
         raise SystemExit(f"[rebuild_sf] {label} fehlgeschlagen (rc={r.returncode})")
@@ -93,7 +94,7 @@ os.makedirs(tmpdir, exist_ok=True)
 # --- 1) Schnitt ------------------------------------------------------------
 seg_files = []
 concat_list = os.path.join(tmpdir, "concat.txt")
-with open(concat_list, "w") as lf:
+with open(concat_list, "w", encoding="utf-8") as lf:
     for i, c in enumerate(clips):
         a, b = float(c["in"]), float(c["out"])
         d = b - a
@@ -114,7 +115,7 @@ with open(concat_list, "w") as lf:
              "-vf", vf, "-af", af,
              "-c:v", "libx264", "-crf", "17", "-preset", "fast", "-pix_fmt", "yuv420p",
              "-c:a", "aac", "-b:a", "192k", out], f"Schnitt seg{i}")
-        lf.write(f"file '{out}'\n")
+        lf.write(ffconcat_file_line(out))
         seg_files.append((out, d))
         print(f"[rebuild_sf] seg{i:02d}: {a:.2f}+{d:.2f}", flush=True)
 
@@ -135,7 +136,7 @@ run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", c
 _mess = subprocess.run(
     ["ffmpeg", "-hide_banner", "-nostats", "-i", cut_raw,
      "-af", f"loudnorm=I={LUFS}:TP={PEAK}:LRA=11:print_format=json",
-     "-f", "null", "-"], capture_output=True, text=True)
+     "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
 _af = f"loudnorm=I={LUFS}:TP={PEAK}:LRA=11"
 try:
     _blk = re.search(r"\{[^{}]*input_i[^{}]*\}", _mess.stderr, re.S).group(0)
@@ -364,7 +365,7 @@ for gi, c in enumerate(sorted(caps, key=lambda x: float(x.get("start", 0)))):
 
 entries.sort(key=lambda e: e[1])
 cap_concat = os.path.join(capdir, "concat.txt")
-with open(cap_concat, "w") as f:
+with open(cap_concat, "w", encoding="utf-8") as f:
     cursor = 0.0
     lines = []
     for p, s0, s1 in entries:
@@ -375,8 +376,8 @@ with open(cap_concat, "w") as f:
     if cursor < dur_total:
         lines.append((blank, dur_total - cursor))
     for p, d in lines:
-        f.write(f"file '{p}'\nduration {d:.4f}\n")
-    f.write(f"file '{lines[-1][0]}'\n")
+        f.write(ffconcat_file_line(p) + f"duration {d:.4f}\n")
+    f.write(ffconcat_file_line(lines[-1][0]))
 cap_layer = os.path.join(tmpdir, "cap_layer.mov")
 run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", cap_concat,
      "-fps_mode", "vfr", "-c:v", "png", cap_layer], "cap_layer")
@@ -389,8 +390,7 @@ def title_png():
         return None
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     dr = ImageDraw.Draw(img)
-    f1 = ImageFont.truetype(t.get("font", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
-                            int(t.get("size", 69)))
+    f1 = ImageFont.truetype(font_path(t.get("font"), "bold"), int(t.get("size", 69)))
     y = int(t.get("y", 268))
     for ln in t["lines"]:
         tw = dr.textlength(ln, font=f1)
@@ -408,8 +408,7 @@ def pill_png():
         return None
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     dr = ImageDraw.Draw(img)
-    f1 = ImageFont.truetype(t.get("font", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
-                            int(t.get("size", 66)))
+    f1 = ImageFont.truetype(font_path(t.get("font"), "bold"), int(t.get("size", 66)))
     txt = t["text"]
     tw = dr.textlength(txt, font=f1)
     asc, desc = f1.getmetrics()
@@ -499,9 +498,11 @@ run(["ffmpeg", "-y", "-loglevel", "warning"] + inputs + [
 
 proxy = ZIEL or os.path.join(WORKDIR, "proxy.mp4")
 os.makedirs(os.path.dirname(proxy), exist_ok=True)
-os.replace(final_tmp, proxy)
+replace_file(final_tmp, proxy)
 print(f"[rebuild_sf] FERTIG: {os.path.basename(proxy)} ({probe_dur(proxy):.2f}s, "
       f"{FPS} fps) in {time.time()-_T0:.0f}s Renderzeit", flush=True)
 if EXPORT:
-    # Fertige Datei gleich im Finder zeigen — der Nutzer laedt sie von dort hoch.
-    subprocess.run(["open", "-R", proxy], check=False)
+    # Fertige Datei gleich im Finder/Explorer zeigen — der Nutzer laedt sie
+    # von dort hoch. CUTTER_NO_REVEAL=1 (Tests, CI) laesst das Fenster zu.
+    if os.environ.get("CUTTER_NO_REVEAL") != "1":
+        open_path(proxy, reveal=True)
