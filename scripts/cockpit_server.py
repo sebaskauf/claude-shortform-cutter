@@ -624,8 +624,9 @@ def term_start(cols=120, rows=32):
         TERM["buf"] = b""
         TERM["alive"] = True
         TERM["tmux"] = use_tmux
+        TERM["gen"] = gen = TERM.get("gen", 0) + 1
     term_resize(cols, rows)
-    threading.Thread(target=_term_reader, daemon=True).start()
+    threading.Thread(target=_term_reader, args=(fd, pid, gen), daemon=True).start()
 
 
 def _term_child(use_tmux, tmux_bin, sess, claude_bin):
@@ -655,8 +656,12 @@ def _term_child(use_tmux, tmux_bin, sess, claude_bin):
                       "%s --agent %s" % (shlex.quote(claude_bin), TERM_AGENT)])
 
 
-def _term_reader():
-    fd = TERM["fd"]
+def _term_reader(fd, pid, gen):
+    """Liest EIN Terminal (fd/pid einer Generation). Nach "Neu starten" oder
+    "Session beenden" laeuft der Leser des alten Fensters noch kurz weiter;
+    frueher setzte er dann das NEUE Terminal auf beendet und schickte dem
+    Browser "exit" (Claude-Spalte zeigte "Session beendet", obwohl Claude lief).
+    Jetzt zaehlt nur die eigene Generation."""
     while True:
         try:
             data = os.read(fd, 65536)
@@ -664,8 +669,10 @@ def _term_reader():
             data = b""
         if not data:
             with TERM["lock"]:
-                TERM["alive"] = False
-                subs = list(TERM["subs"])
+                current = TERM.get("gen") == gen
+                if current:
+                    TERM["alive"] = False
+                subs = list(TERM["subs"]) if current else []
             for q in subs:
                 q.put(None)
             # Zombie sicher abraeumen: WNOHANG allein greift oft zu frueh
@@ -673,18 +680,23 @@ def _term_reader():
             # dann bleiben <defunct>-Eintraege stehen.
             for _try in range(20):
                 try:
-                    if os.waitpid(TERM["pid"], os.WNOHANG)[0]:
+                    if os.waitpid(pid, os.WNOHANG)[0]:
                         break
                 except (OSError, TypeError):
                     break
                 time.sleep(0.05)
+            try:
+                os.close(fd)
+            except OSError:
+                pass
             return
         with TERM["lock"]:
+            if TERM.get("gen") != gen:
+                continue          # altes Fenster: Ausgabe verwerfen
             TERM["buf"] = (TERM["buf"] + data)[-TERM_BUF_MAX:]
             subs = list(TERM["subs"])
         for q in subs:
             q.put(data)
-
 
 def term_state():
     """Antwort fuer provider-terminal.js (GET /api/term/state)."""
@@ -739,6 +751,12 @@ def term_kill():
         proc = TERM.get("wproc")
         TERM["wproc"] = None
         TERM["alive"] = False
+        TERM["gen"] = TERM.get("gen", 0) + 1     # alte Leser zaehlen nicht mehr
+        subs = list(TERM["subs"])
+    # Offene Streams des alten Fensters sauber beenden (provider-terminal.js
+    # verbindet nach restart/kill_session ohnehin neu).
+    for q in subs:
+        q.put(None)
     if proc is not None:
         # Windows: os.kill wuerde hier hart beenden; terminate schliesst die
         # ConPTY sauber und nimmt claude mit.
