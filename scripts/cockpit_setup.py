@@ -287,8 +287,10 @@ def main():
         except Exception as e:  # noqa: BLE001
             sag(WARN, f"Hook-Registrierung uebersprungen: {e!r}")
     else:
-        sag(WARN, "Windows: persistente Agent-Sessions (tmux) nicht verfuegbar — "
-                  "Terminal laeuft klassisch, Auftraege enden mit dem Cockpit")
+        # Hinweis, kein Befund: unter Windows nicht behebbar, und ein WARN
+        # macht Exit-Code 2 ("erst beheben, dann uebergeben").
+        sag(OK, "Windows: Claude-Spalte ohne tmux (laeuft, endet aber mit dem "
+                "Cockpit) — Status-Hooks nicht noetig")
 
     # --- schreiben ----------------------------------------------------------
     if aenderungen and not check_only:
