@@ -27,7 +27,9 @@ _T0 = time.time()   # Renderdauer, damit der Nutzer sie schwarz auf weiss hat
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rerender as _rr  # noqa: E402  (Look-Tabelle — EINE Implementierung)
-from cutter_platform import ffconcat_file_line, font_path, open_path, replace_file  # noqa: E402
+# font_path heisst hier _system_font: weiter unten steht font_path = CAP_STYLE["font"]
+from cutter_platform import ffconcat_file_line, open_path, replace_file  # noqa: E402
+from cutter_platform import font_path as _system_font  # noqa: E402
 
 WORKDIR = os.path.abspath(sys.argv[1])
 SRC = os.path.abspath(sys.argv[2])
@@ -390,7 +392,7 @@ def title_png():
         return None
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     dr = ImageDraw.Draw(img)
-    f1 = ImageFont.truetype(font_path(t.get("font"), "bold"), int(t.get("size", 69)))
+    f1 = ImageFont.truetype(_system_font(t.get("font"), "bold"), int(t.get("size", 69)))
     y = int(t.get("y", 268))
     for ln in t["lines"]:
         tw = dr.textlength(ln, font=f1)
@@ -408,7 +410,7 @@ def pill_png():
         return None
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     dr = ImageDraw.Draw(img)
-    f1 = ImageFont.truetype(font_path(t.get("font"), "bold"), int(t.get("size", 66)))
+    f1 = ImageFont.truetype(_system_font(t.get("font"), "bold"), int(t.get("size", 66)))
     txt = t["text"]
     tw = dr.textlength(txt, font=f1)
     asc, desc = f1.getmetrics()
