@@ -390,7 +390,12 @@ TERM = {
     "alive": False,
 }
 TERM_BUF_MAX = 400_000
-TERM_AGENT = "video-cutter"
+# Der Agent dieses Repos (agent/shortform-cutter.md). "video-cutter" ist der
+# Longform-Agent und bei einer Shortform-Installation gar nicht vorhanden.
+TERM_AGENT = "shortform-cutter"
+# Anbieter im Terminal: provider-terminal.js fragt /api/term/state und kann
+# umschalten. Hier gibt es nur Claude (Codex nur im Longform-Cockpit).
+TERM_PROVIDERS = ("claude",)
 
 # --------------------------------------------------------------------------
 # PERSISTENTE AGENT-SESSIONS (01.09.2026): claude laeuft NICHT mehr als
@@ -575,6 +580,16 @@ def _term_reader():
             q.put(data)
 
 
+def term_state():
+    """Antwort fuer provider-terminal.js (GET /api/term/state)."""
+    with TERM["lock"]:
+        alive = TERM["alive"]
+        started = TERM["pid"] is not None or bool(TERM["buf"])
+    status = "ready" if alive else ("exited" if started else "starting")
+    return {"provider": "claude", "available": list(TERM_PROVIDERS),
+            "providers": {"claude": {"status": status, "alive": alive}}}
+
+
 def term_resize(cols, rows):
     if TERM["fd"] is None:
         return
@@ -756,6 +771,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.serve_media(f)
             if route == "/api/term/stream":
                 return self.serve_term_stream()
+            if route == "/api/term/state":
+                return self._send_json(term_state())
             if route == "/api/agent_status":
                 return self._send_json({"sessions": agent_sessions_info(),
                                         "projekt": os.path.basename(os.path.abspath(CFG["workdir"]))})
@@ -805,6 +822,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.term_restart()
             if route == "/api/term/kill_session":
                 return self.term_kill_session_route()
+            if route == "/api/term/provider":
+                return self.term_provider_route()
             self._send_json({"error": "not found", "path": route}, HTTPStatus.NOT_FOUND)
         except BrokenPipeError:
             pass
@@ -953,6 +972,7 @@ class Handler(BaseHTTPRequestHandler):
         "xterm.js": "application/javascript; charset=utf-8",
         "xterm.css": "text/css; charset=utf-8",
         "addon-fit.js": "application/javascript; charset=utf-8",
+        "provider-terminal.js": "application/javascript; charset=utf-8",
     }
 
     def serve_vendor(self, route):
@@ -1047,6 +1067,16 @@ class Handler(BaseHTTPRequestHandler):
         time.sleep(0.4)
         term_start()
         self._send_json({"ok": True})
+
+    def term_provider_route(self):
+        if not self._term_origin_ok():
+            return self._send_json({"error": "forbidden"}, HTTPStatus.FORBIDDEN)
+        wanted = str(self._read_post_json().get("provider") or "claude")
+        if wanted not in TERM_PROVIDERS:
+            return self._send_json(
+                {"error": "Im Shortform-Cockpit gibt es nur Claude."},
+                HTTPStatus.BAD_REQUEST)
+        self._send_json({"ok": True, "provider": wanted})
 
     def term_kill_session_route(self):
         # Beendet die PERSISTENTE Agent-Session (tmux + Claude) wirklich und

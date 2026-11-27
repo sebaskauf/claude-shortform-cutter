@@ -293,14 +293,7 @@ for i, b in enumerate(slots):
 # --- 3) Caption-Layer (PIL, Wort-Karaoke + Pink-Box) -----------------------
 capdir = os.path.join(tmpdir, "cap_png")
 os.makedirs(capdir, exist_ok=True)
-if _cs is None:
-    print("[rebuild_sf] Caption-Modul nicht vorhanden — Text-Layer wird uebersprungen",
-          flush=True)
-    caps = []
-try:
-    import caption_style as _cs
-except ImportError:
-    _cs = None
+import caption_style as _cs  # noqa: E402  (EINE Zeichenfunktion fuer Render + Vorschau)
 CAP_STYLE = _cs.load_style(lay)
 font_path = CAP_STYLE["font"]
 PINK = tuple(lay.get("caption", {}).get("pink", [212, 67, 106])) + (255,)
