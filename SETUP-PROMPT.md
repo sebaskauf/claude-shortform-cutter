@@ -49,9 +49,10 @@ selbst. Frag mich nur, wenn du etwas brauchst, das nur ich holen kann.
    das Ergebnis.
 
 6. **Kommandozentrale (Agentic OS).** Frag mich, ob ich sie nutze. Falls ja:
-   Lies INSTALL-AGENTIC-OS.md, hinterleg den Cutter-Pfad und sag mir, wo ich
-   Cutter und Cockpit finde. Am Plugin wird nichts installiert. Falls nein:
-   überspring das, alles läuft genauso im Browser.
+   Lies INSTALL-AGENTIC-OS.md und arbeite sie ab. Sie hinterlegt den
+   Cutter-Pfad und meldet den Cutter an, dann zeigt die Kommandozentrale den
+   Reiter „Cutter“ mit dem Cockpit. Am Plugin wird nichts installiert. Falls
+   nein: überspring das, alles läuft genauso im Browser.
 
 7. **Claude Code neu starten lassen.** Sag mir, dass ich das jetzt machen muss,
    damit Agent und Skills geladen werden. Ohne Neustart findet Claude den
@@ -97,7 +98,7 @@ musst nichts weiter sagen.
 
 ## Und dann?
 
-Wenn das Cockpit im Browser aufgeht:
+Wenn das Cockpit aufgeht (im Reiter „Cutter“ der Kommandozentrale oder im Browser):
 
 1. Schau dir den Schnitt an und korrigier, wo er ein paar Frames daneben liegt.
 2. Drück **"B-Roll erstellen"**. Für jeden Clip entsteht ein eigener
