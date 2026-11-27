@@ -351,6 +351,67 @@ class PipelineAndCockpit(unittest.TestCase):
         out = self.py("cockpit_setup.py", self.wd, "--check-only", ok=(0, 2))
         self.assertIn("cockpit.json", out)
 
+    def test_23_browser_smoke(self):
+        """Die Seite im echten Chromium: kein JS-Fehler, Timeline mit Clips,
+        Caption-Spur, Claude-Spalte zeigt das Terminal, Inspector-Reiter geht.
+        Braucht playwright (CI: CUTTER_BROWSER_REQUIRED=1), sonst uebersprungen."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("CUTTER_BROWSER_REQUIRED") == "1":
+                raise
+            self.skipTest("playwright nicht installiert")
+        page_errors, console_errors, bad_responses = [], [], []
+        shot = Path(os.environ.get("CUTTER_SCREENSHOT_DIR") or self.base) / (
+            "cockpit-%s.png" % ("windows" if IS_WINDOWS else sys.platform))
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                page = browser.new_page(viewport={"width": 1600, "height": 1000})
+                page.on("pageerror", lambda e: page_errors.append(str(e)))
+                page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+                page.on("response", lambda r: bad_responses.append("%s %s" % (r.status, r.url))
+                        if r.status >= 400 else None)
+                page.goto("http://127.0.0.1:%d/" % self.port)
+                page.wait_for_selector(".clip.vclip", timeout=30000)
+                clips = page.locator(".clip.vclip").count()
+                term_text = ""
+                for _ in range(90):
+                    term_text = page.locator("#claudeTermHost").inner_text()
+                    # beide Zeilen schreibt tests/fake_claude.py; je nach Breite der
+                    # Spalte und tmux-Neuzeichnen ist nur die letzte sichtbar
+                    if "FAKE-CLAUDE-READY" in term_text or "CUTTER_WORKDIR=" in term_text:
+                        break
+                    page.wait_for_timeout(500)
+                exit_visible = page.locator("#claudeExit").is_visible()
+                status = page.locator("#providerStatus").inner_text()
+                summary = page.locator("#statSummary").inner_text()
+                page.click("#tabInspector")
+                inspector_visible = page.locator("#inspectorPane").is_visible()
+                page.click("#tabClaude")
+                caps = page.locator(".cap-clip").count()
+                page.wait_for_timeout(1500)
+                page.screenshot(path=str(shot))
+            finally:
+                browser.close()
+        print("\n[browser] clips=%d captions=%d status=%r summary=%r exit_overlay=%s screenshot=%s"
+              % (clips, caps, status, summary, exit_visible, shot))
+        self.assertTrue("FAKE-CLAUDE-READY" in term_text or "CUTTER_WORKDIR=" in term_text,
+                        "Claude-Spalte leer: %r | console=%r | log=%s"
+                      % (term_text[:300], console_errors[:5], read_log(self.base / "cockpit.log", 2500)))
+        self.assertFalse(exit_visible, "Claude-Spalte zeigt 'Session beendet'")
+        self.assertEqual(page_errors, [], "JS-Fehler im Cockpit")
+        self.assertGreaterEqual(clips, 2)
+        self.assertGreater(caps, 0, "Caption-Spur leer")
+        self.assertTrue(inspector_visible, "Inspector-Reiter oeffnet nicht")
+        self.assertIn("Claude", status)
+        self.assertFalse(summary.startswith("Fehler"), summary)
+        # 404 nur fuer bewusst fehlende Medien (z. B. kein Sync-B-Roll) erlaubt, nie fuer Code
+        code_fails = [r for r in bad_responses if "/vendor/" in r or r.endswith("/") or "/api/" in r]
+        self.assertEqual(code_fails, [], bad_responses)
+        real_console = [c for c in console_errors if "Failed to load resource" not in c]
+        self.assertEqual(real_console, [], console_errors)
+
     def test_99_cockpit_log_clean(self):
         log = read_log(self.base / "cockpit.log", tail=None)
         cc.check_no_tracebacks(self, log)

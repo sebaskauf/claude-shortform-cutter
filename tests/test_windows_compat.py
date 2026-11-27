@@ -233,7 +233,9 @@ class PlatformHelpers(unittest.TestCase):
                 if calls["n"] < 3:
                     raise PermissionError(13, "in use")
                 return real(a, b)
+            # POSIX-Umbenennen gesperrt simulieren (z. B. FAT32/exFAT-Stick), dann greift das Warten
             with mock.patch.object(cutter_platform, "IS_WINDOWS", True), \
+                    mock.patch.object(cutter_platform, "_posix_rename_windows", lambda a, b: False), \
                     mock.patch.object(cutter_platform.os, "replace", fake):
                 cutter_platform.replace_file(src, dst, timeout=5)
             self.assertEqual(calls["n"], 3)

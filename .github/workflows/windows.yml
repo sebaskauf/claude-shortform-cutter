@@ -57,10 +57,28 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then "$PY" -c "import winpty; print('pywinpty ok', winpty.PtyProcess)"; fi
           if [ "$RUNNER_OS" = "macOS" ]; then which tmux || echo "kein tmux (Direkt-PTY)"; fi
 
-      - name: Tests (statisch, simuliertes Windows, echter Durchlauf)
+      - name: Playwright + Chromium (nur fuer den Browser-Test, nicht in requirements.txt)
         shell: bash
         run: |
+          "$PY" -m pip install playwright==1.55.0
+          "$PY" -m playwright install chromium
+
+      - name: Tests (statisch, simuliertes Windows, echter Durchlauf, Browser)
+        shell: bash
+        env:
+          CUTTER_BROWSER_REQUIRED: "1"
+          CUTTER_SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
+        run: |
+          mkdir -p screenshots
           "$PY" -X faulthandler -m unittest discover -s tests -v
+
+      - name: Screenshot des Cockpits
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cockpit-${{ matrix.os }}
+          path: screenshots/
+          if-no-files-found: ignore
 
   windows-arm64:
     # Nur zur Info (Snapdragon-Laptops). ARM64-Python scheitert an
