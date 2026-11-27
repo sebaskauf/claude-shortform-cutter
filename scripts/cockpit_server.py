@@ -74,7 +74,7 @@ def tool_health():
 
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote
 
 import numpy as np
 import soundfile as sf
@@ -1481,7 +1481,10 @@ class Handler(BaseHTTPRequestHandler):
         if ziel_art not in ("medien", "firstframe"):
             ziel_art = "medien"
         erlaubt = self.MEDIEN_TYPEN if ziel_art == "medien" else self.FF_TYPEN
-        name = os.path.basename(self.headers.get("X-Dateiname", "") or "")
+        # Das Frontend schickt den Namen mit encodeURIComponent (Header sind
+        # nur ASCII). Dekodiert speichern, sonst liegt "Gr%C3%BC%C3%9Fe.png"
+        # auf der Platte und die URL dazu findet die Datei nie wieder.
+        name = os.path.basename(unquote(self.headers.get("X-Dateiname", "") or ""))
         ext = os.path.splitext(name)[1].lower()
         if not name or ext not in erlaubt:
             return self._send_json(
@@ -1549,7 +1552,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def serve_medien(self, route):
-        name = os.path.basename(route[len("/medien/"):])
+        # Der Browser kodiert Leerzeichen und Umlaute in der URL (%20, %C3%BC):
+        # Bildschirmfotos heissen auf Mac und Windows fast immer mit Leerzeichen.
+        name = os.path.basename(unquote(route[len("/medien/"):]))
         return self.serve_nach_typ(os.path.join(CFG["workdir"], "medien", name))
 
     def first_frame_kandidaten(self):
@@ -1572,7 +1577,7 @@ class Handler(BaseHTTPRequestHandler):
         return out
 
     def serve_first_frame(self, route):
-        name = os.path.basename(route[len("/firstframe/"):])
+        name = os.path.basename(unquote(route[len("/firstframe/"):]))
         p = os.path.join(CFG["workdir"], "firstframe", name)
         if not os.path.exists(p):
             return self._send_json({"error": "nicht gefunden"}, HTTPStatus.NOT_FOUND)
