@@ -312,6 +312,7 @@ def tiny_project(base):
     return wd, src
 
 
+@unittest.skipIf(os.name == "nt", "auf echtem Windows laeuft stattdessen test_pipeline_e2e")
 class SimulatedWindowsCockpit(unittest.TestCase):
     """cockpit_server.py mit IS_WINDOWS=True und ohne fcntl/pty/termios."""
 

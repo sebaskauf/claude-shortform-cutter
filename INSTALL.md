@@ -34,7 +34,8 @@ Was fehlt, installierst du zusammen mit ihm:
 - **Windows 10/11:** Claude Code nutzt für Befehle die Git Bash, darum ist
   **Git für Windows Pflicht**. Fehlendes installierst du mit winget:
   `winget install -e --id Python.Python.3.12` (nie das Python aus dem
-  Microsoft Store), `winget install -e --id Gyan.FFmpeg`,
+  Microsoft Store; auf Laptops mit ARM-Prozessor, etwa Snapdragon, mit
+  `--architecture x64`, weil es faster-whisper nicht für ARM gibt), `winget install -e --id Gyan.FFmpeg`,
   `winget install -e --id OpenJS.NodeJS.LTS`, `winget install -e --id Git.Git`.
   Danach ein NEUES Terminal öffnen und `ffmpeg -version` prüfen. Setzt winget
   den PATH für ffmpeg nicht, das Zip „essentials“ von

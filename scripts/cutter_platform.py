@@ -165,10 +165,47 @@ def claude_command():
     return [found]
 
 
+def _posix_rename_windows(src, dst):
+    """Rename with POSIX semantics (Windows 10 1809+, NTFS): replaces dst even
+    while another handle has it open with FILE_SHARE_DELETE, like macOS does.
+    os.replace (MoveFileEx) refuses that with WinError 5. True on success."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        create = kernel32.CreateFileW
+        create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                           wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        create.restype = wintypes.HANDLE
+        delete_access, synchronize = 0x00010000, 0x00100000
+        handle = create(os.path.abspath(src), delete_access | synchronize, 0x7, None, 3, 0x80, None)
+        if handle in (None, wintypes.HANDLE(-1).value):
+            return False
+        try:
+            name = os.path.abspath(dst)
+
+            class RenameInfo(ctypes.Structure):
+                _fields_ = [("Flags", wintypes.DWORD), ("RootDirectory", wintypes.HANDLE),
+                            ("FileNameLength", wintypes.DWORD),
+                            ("FileName", wintypes.WCHAR * (len(name) + 1))]
+            replace_if_exists, posix_semantics = 0x1, 0x2
+            info = RenameInfo(replace_if_exists | posix_semantics, None, len(name) * 2, name)
+            setinfo = kernel32.SetFileInformationByHandle
+            setinfo.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+            setinfo.restype = wintypes.BOOL
+            file_rename_info_ex = 22
+            return bool(setinfo(handle, file_rename_info_ex, ctypes.byref(info), ctypes.sizeof(info)))
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def replace_file(src, dst, timeout=15.0):
-    """os.replace that survives two Windows realities: a reader or the virus
-    scanner holds the target for a moment (WinError 5/32), and a temp folder
-    on another drive (WinError 17, EXDEV on macOS)."""
+    """os.replace that survives three Windows realities: the browser still
+    streams the old file (POSIX rename), a reader or the virus scanner holds
+    it for a moment (retry, WinError 5/32), and a temp folder on another drive
+    (WinError 17, EXDEV on macOS)."""
     deadline = time.time() + timeout
     while True:
         try:
@@ -188,6 +225,8 @@ def replace_file(src, dst, timeout=15.0):
                 return
             busy = IS_WINDOWS and (isinstance(error, PermissionError)
                                    or getattr(error, "winerror", None) in (5, 32))
+            if busy and _posix_rename_windows(src, dst):
+                return
             if not busy or time.time() >= deadline:
                 raise
             time.sleep(0.2)
