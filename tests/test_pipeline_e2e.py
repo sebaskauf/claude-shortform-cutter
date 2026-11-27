@@ -214,6 +214,9 @@ class PipelineAndCockpit(unittest.TestCase):
 
     # ------------------------------------------------------------ cockpit
     def test_10_cockpit_starts(self):
+        # Ports erst jetzt waehlen: in den Minuten davor kann eine ausgehende
+        # Verbindung den Nachbarport aus dem dynamischen Bereich belegen.
+        type(self).port = free_port_pair()
         argv = [sys.executable, str(self.scripts / "cockpit_server.py"), str(self.wd),
                 str(self.wd / "segments_v5.json"), str(self.wd / "qa_stage_a.json"),
                 str(self.port), str(self.src)]
@@ -221,6 +224,10 @@ class PipelineAndCockpit(unittest.TestCase):
         log = read_log(self.base / "cockpit.log")
         self.assertIn("Werkzeuge ok", log)
         self.assertIn("Playback-Proxy aktiv", log)
+        # Media-Listener: eigener Port (port+2), sonst faellt der Server bewusst
+        # auf den Hauptport zurueck. Die Tests folgen dem, was der Browser bekommt.
+        base = self.http.json("GET", "/api/state")["mediaBase"]
+        type(self).media_port = int(base.rsplit(":", 1)[1]) if base else self.port
 
     def test_11_page_vendor_state_media(self):
         cc.check_page_and_vendor(self, self.http)
@@ -229,7 +236,7 @@ class PipelineAndCockpit(unittest.TestCase):
         self.assertTrue(state["health"]["srcVideo"])
         self.assertTrue(state["health"]["tools"]["ffmpeg"])
         self.assertTrue(state["health"]["tools"]["claude"])
-        cc.check_media(self, self.http, self.port + 2)
+        cc.check_media(self, self.http, self.media_port)
 
     def test_12_claude_pane(self):
         """Echtes Terminal: unter Windows ConPTY (pywinpty) + claude.cmd, sonst PTY/tmux."""
@@ -293,7 +300,7 @@ class PipelineAndCockpit(unittest.TestCase):
         self.assertTrue(self.http.json("POST", "/api/overrides", ovr)["ok"])
         before = os.path.getmtime(self.wd / "proxy.mp4")
         # wie das <video>-Element: Datei anfordern, nur den Anfang lesen, Verbindung offen lassen
-        sock = socket.create_connection(("127.0.0.1", self.port + 2), timeout=10)
+        sock = socket.create_connection(("127.0.0.1", self.media_port), timeout=10)
         sock.sendall(b"GET /media/proxy.mp4 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
         sock.recv(32768)
         try:
