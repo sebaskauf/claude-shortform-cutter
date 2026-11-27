@@ -91,8 +91,13 @@ def check_terminal_api(t, http):
 
 def check_overrides_roundtrip(t, http, workdir):
     state = http.json("GET", "/api/state")
-    clips = [{"id": "c%d" % i, "in": s["in"], "out": s["out"], "gain": 0}
-             for i, s in enumerate(state["segments"])]
+    # Jedes Segment in zwei Clips teilen (wie W im Cockpit): so gibt es Hook,
+    # Body-Clips und CTA, und der B-Roll-Auftrag hat etwas zu tun.
+    clips = []
+    for s in state["segments"]:
+        mid = round((s["in"] + s["out"]) / 2, 3)
+        for a, b in ((s["in"], mid), (mid, s["out"])):
+            clips.append({"id": "c%d" % len(clips), "in": a, "out": b, "gain": 0})
     ovr = dict(state["overrides"])
     ovr["timeline_clips"] = clips
     ovr["base_mtime"] = state["overridesMtime"]
@@ -191,6 +196,9 @@ def wait_render(t, http, timeout=600):
 
 def check_no_tracebacks(t, log_text):
     t.assertNotIn("Traceback", log_text, log_text[-3000:])
+    # ungelesene POST-Bodies landeten frueher als "naechste Anfrage" im Server
+    t.assertNotIn("Bad request syntax", log_text)
+    t.assertNotIn("Bad HTTP/0.9 request type", log_text)
     t.assertNotIn("UnicodeEncodeError", log_text)
     t.assertNotIn("UnicodeDecodeError", log_text)
 

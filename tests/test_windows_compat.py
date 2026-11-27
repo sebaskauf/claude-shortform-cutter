@@ -178,6 +178,7 @@ class StaticChecks(unittest.TestCase):
     def test_server_windows_switches(self):
         src = (SCRIPTS / "cockpit_server.py").read_text(encoding="utf-8")
         self.assertIn("allow_reuse_address = not IS_WINDOWS", src)
+        self.assertIn("class _Server(ThreadingHTTPServer)", src)
         self.assertIn('TERM_AGENT = "shortform-cutter"', src)
         self.assertIn("open_shared_read(path)", src)
         self.assertNotIn("lsof -ti :%d | xargs kill\" %", src)

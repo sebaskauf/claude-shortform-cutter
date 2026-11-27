@@ -183,6 +183,9 @@ class PipelineAndCockpit(unittest.TestCase):
         self.assertAlmostEqual(abs(doc["versatz_s"]), shift, delta=0.02, msg=doc)
         self.assertTrue((wd2 / "master_mic.mov").exists())
         self.assertTrue((wd2 / "audio48k.wav").exists())
+        # Der Hintergrund-Encode (abgekoppelter Prozess) legt seine .part-Datei an
+        wait_for(lambda: (wd2 / "edit_intra_main.mp4.part").exists()
+                 or (wd2 / "edit_intra_main.mp4").exists(), 60, what="Hintergrund-Proxy")
         self.py("proxy_fertig.py", wd2, "--warte-max-sekunden", "240", timeout=300)
         self.assertTrue((wd2 / "edit_intra_main.mp4").exists(), read_log(wd2 / "proxy_bau.log"))
 
@@ -256,8 +259,8 @@ class PipelineAndCockpit(unittest.TestCase):
     def test_16_render_longform_chain_while_streaming(self):
         """Neu rendern ohne sf_layout.json (rerender.py + broll_sync_pass.py mit
         freiem B-Roll-Slot), waehrend der Browser proxy.mp4 noch streamt."""
-        broll = self.wd / "broll" / "beat 1.mp4"
-        broll.parent.mkdir()
+        broll = self.wd / "eigene broll" / "beat 1.mp4"
+        broll.parent.mkdir(exist_ok=True)
         make_broll_clip(broll)
         state = self.http.json("GET", "/api/state")
         ovr = dict(state["overrides"])
