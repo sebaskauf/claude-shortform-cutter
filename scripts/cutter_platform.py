@@ -106,7 +106,7 @@ def _tool_dirs():
 
 
 def extend_tool_path():
-    """Prepend known tool folders to PATH (uses os.pathsep, never ':')."""
+    """Prepend known tool folders to PATH, joined with os.pathsep (';' on Windows)."""
     parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
     known = {os.path.normcase(p) for p in parts}
     for folder in _tool_dirs():

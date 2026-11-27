@@ -1404,6 +1404,9 @@ class Handler(BaseHTTPRequestHandler):
             if not m:
                 self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
                 self.send_header("Content-Range", "bytes */%d" % file_size)
+                # Ohne Laenge wartet ein HTTP/1.1-Client auf einen Body bis
+                # zum Verbindungsende (haengender Seek nach kuerzerem Render).
+                self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
             start_s, end_s = m.group(1), m.group(2)
@@ -1419,6 +1422,9 @@ class Handler(BaseHTTPRequestHandler):
             if start > end or start >= file_size:
                 self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
                 self.send_header("Content-Range", "bytes */%d" % file_size)
+                # Ohne Laenge wartet ein HTTP/1.1-Client auf einen Body bis
+                # zum Verbindungsende (haengender Seek nach kuerzerem Render).
+                self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
             length = end - start + 1
