@@ -1,0 +1,87 @@
+name: windows
+
+# Echter Lauf auf Windows (und macOS als Gegenprobe): Installation wie bei
+# einem Mitglied (Python 3.12, .venv312, requirements.txt, ffmpeg aus dem
+# Paketmanager), dann alle Tests inklusive Cockpit-Server und Renders.
+# Kostet nichts: kein AssemblyAI, kein Whisper, kein Claude (tests/fake_claude.py).
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    env:
+      CUTTER_E2E_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: ffmpeg (Windows, Chocolatey)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+
+      - name: ffmpeg (macOS, Homebrew)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+
+      - name: venv + requirements.txt (wie im Setup der Mitglieder)
+        shell: bash
+        run: |
+          python -m venv .venv312
+          if [ "$RUNNER_OS" = "Windows" ]; then PY=.venv312/Scripts/python.exe; else PY=.venv312/bin/python; fi
+          echo "PY=$PY" >> "$GITHUB_ENV"
+          "$PY" -m pip install --upgrade pip
+          "$PY" -m pip install -r requirements.txt
+
+      - name: Versionen
+        shell: bash
+        run: |
+          ffmpeg -hide_banner -version | head -1
+          "$PY" --version
+          "$PY" -c "import numpy, soundfile, av, cv2, PIL, rapidfuzz, faster_whisper; print('numpy', numpy.__version__, 'av', av.__version__, 'cv2', cv2.__version__)"
+          if [ "$RUNNER_OS" = "Windows" ]; then "$PY" -c "import winpty; print('pywinpty ok', winpty.PtyProcess)"; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then which tmux || echo "kein tmux (Direkt-PTY)"; fi
+
+      - name: Tests (statisch, simuliertes Windows, echter Durchlauf)
+        shell: bash
+        run: |
+          "$PY" -X faulthandler -m unittest discover -s tests -v
+
+  windows-arm64:
+    # Nur zur Info (Snapdragon-Laptops): laesst sich requirements.txt mit
+    # ARM64-Python installieren? Blockiert nichts.
+    name: windows-11-arm (Info)
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: arm64
+      - name: requirements.txt mit ARM64-Python
+        shell: bash
+        run: |
+          python -c "import platform; print(platform.machine(), platform.python_version())"
+          python -m venv .venv312
+          .venv312/Scripts/python.exe -m pip install --upgrade pip
+          .venv312/Scripts/python.exe -m pip install -r requirements.txt
+      - name: Tests ohne ffmpeg (statisch + simuliertes Windows + echte Windows-Helfer)
+        shell: bash
+        run: .venv312/Scripts/python.exe -m unittest discover -s tests -p test_windows_compat.py -v
