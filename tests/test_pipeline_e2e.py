@@ -365,7 +365,17 @@ class PipelineAndCockpit(unittest.TestCase):
         shot = Path(os.environ.get("CUTTER_SCREENSHOT_DIR") or self.base) / (
             "cockpit-%s.png" % ("windows" if IS_WINDOWS else sys.platform))
         with sync_playwright() as p:
-            browser = p.chromium.launch()
+            # Echter Edge (Windows) bzw. Chrome (macOS), wenn installiert: nur die
+            # haben H.264, das Chromium von Playwright zeigt das Video schwarz.
+            browser, engine = None, "chromium"
+            for channel in (("msedge", "chrome") if IS_WINDOWS else ("chrome",)):
+                try:
+                    browser, engine = p.chromium.launch(channel=channel), channel
+                    break
+                except Exception:  # noqa: BLE001
+                    continue
+            if browser is None:
+                browser = p.chromium.launch()
             try:
                 page = browser.new_page(viewport={"width": 1600, "height": 1000})
                 page.on("pageerror", lambda e: page_errors.append(str(e)))
@@ -390,12 +400,24 @@ class PipelineAndCockpit(unittest.TestCase):
                 inspector_visible = page.locator("#inspectorPane").is_visible()
                 page.click("#tabClaude")
                 caps = page.locator(".cap-clip").count()
+                video_ok = None
+                if engine != "chromium":
+                    # Vorschau: ein <video> hat Bilddaten (Breite > 0, readyState >= 2)
+                    try:
+                        page.wait_for_function(
+                            "() => [...document.querySelectorAll('video')].some("
+                            "v => v.readyState >= 2 && v.videoWidth > 0)", timeout=30000)
+                        video_ok = True
+                    except Exception:  # noqa: BLE001
+                        video_ok = False
                 page.wait_for_timeout(1500)
                 page.screenshot(path=str(shot))
             finally:
                 browser.close()
-        print("\n[browser] clips=%d captions=%d status=%r summary=%r exit_overlay=%s screenshot=%s"
-              % (clips, caps, status, summary, exit_visible, shot))
+        print("\n[browser] engine=%s video=%s clips=%d captions=%d status=%r summary=%r exit_overlay=%s screenshot=%s"
+              % (engine, video_ok, clips, caps, status, summary, exit_visible, shot))
+        if video_ok is not None:
+            self.assertTrue(video_ok, "Vorschau-Video laedt nicht (%s)" % engine)
         self.assertTrue("FAKE-CLAUDE-READY" in term_text or "CUTTER_WORKDIR=" in term_text,
                         "Claude-Spalte leer: %r | console=%r | log=%s"
                       % (term_text[:300], console_errors[:5], read_log(self.base / "cockpit.log", 2500)))
