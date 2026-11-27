@@ -94,5 +94,5 @@ Mehr ist hier nicht zu tun.
 ## Gut zu wissen
 
 - Ohne Kommandozentrale öffnet sich das Cockpit wie immer im Browser auf `127.0.0.1:8766`.
-- Das Cockpit des Shortform-Cutters läuft bisher nur auf macOS und Linux, unter Windows noch nicht.
+- Das Cockpit des Shortform-Cutters läuft auf macOS und Windows gleich: Die Kommandozentrale startet es mit der Python aus `.venv312` (Windows: `.venv312\Scripts\python.exe`).
 - Abmelden: `~/.skaile/systeme/shortform-cutter.json` löschen, dann verschwindet der Umschalter „Shortform“ (bzw. der ganze Reiter, wenn kein Longform-Cutter angemeldet ist).

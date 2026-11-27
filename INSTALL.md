@@ -12,6 +12,7 @@ du.
 ```bash
 python3 --version
 python3.12 --version 2>/dev/null || echo "python3.12 nicht als eigener Befehl"
+py -3.12 --version 2>/dev/null || true      # Windows: der Python-Starter
 ffmpeg -version 2>/dev/null | head -1 || echo "ffmpeg FEHLT"
 node --version 2>/dev/null || echo "node FEHLT"
 git --version
@@ -30,7 +31,24 @@ Was fehlt, installierst du zusammen mit ihm:
 
 - **macOS:** `brew install python@3.12 ffmpeg node`
   (kein Homebrew? Dann zuerst: `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`)
+- **Windows 10/11:** Claude Code nutzt für Befehle die Git Bash, darum ist
+  **Git für Windows Pflicht**. Fehlendes installierst du mit winget:
+  `winget install -e --id Python.Python.3.12` (nie das Python aus dem
+  Microsoft Store), `winget install -e --id Gyan.FFmpeg`,
+  `winget install -e --id OpenJS.NodeJS.LTS`, `winget install -e --id Git.Git`.
+  Danach ein NEUES Terminal öffnen und `ffmpeg -version` prüfen. Setzt winget
+  den PATH für ffmpeg nicht, das Zip „essentials“ von
+  https://www.gyan.dev/ffmpeg/builds/ nach `C:\ffmpeg` entpacken (dann liegt
+  `C:\ffmpeg\bin\ffmpeg.exe` da, das Cockpit findet es dort auch ohne PATH).
+  Blockiert die Windows-Sicherheit (Smart App Control) ffmpeg, nimm genau
+  diesen Build von gyan.dev und schalte die Sicherheitsfunktion nicht aus.
+  Erwartung ehrlich setzen: Gerendert wird mit libx264 statt mit der
+  Apple-Hardware, das dauert spürbar länger. Das Cockpit läuft unter Windows
+  komplett, auch die Claude-Spalte (über `pywinpty`, kommt mit
+  `requirements.txt`). Nur das Weiterlaufen einer Claude-Sitzung über einen
+  Projektwechsel hinaus gibt es dort nicht (dafür bräuchte es tmux).
 - **Debian/Ubuntu:** `sudo apt update && sudo apt install python3.12 python3.12-venv ffmpeg nodejs git`
+  (Linux ist ungetestet, sag das ehrlich.)
 
 Sag vorher, was du installierst und wie lange es ungefähr dauert. Homebrew beim
 ersten Mal kann zehn Minuten brauchen — das soll ihn nicht erschrecken.
@@ -45,11 +63,26 @@ python3.12 -m venv .venv312
 .venv312/bin/pip install -r requirements.txt
 ```
 
+Unter Windows (Git Bash) liegen die Programme der Umgebung in `Scripts/`
+statt `bin/`. `Activate.ps1` nie aufrufen (die Execution Policy blockt es),
+immer direkt die Python der Umgebung:
+
+```bash
+py -3.12 -m venv .venv312 || python -m venv .venv312
+.venv312/Scripts/python -m pip install --upgrade pip
+.venv312/Scripts/python -m pip install -r requirements.txt
+```
+
 Danach **prüfen, nicht annehmen**:
 
 ```bash
-.venv312/bin/python -c "import numpy, soundfile, PIL, rapidfuzz; print('ok')"
+.venv312/bin/python -c "import numpy, soundfile, PIL, rapidfuzz, cv2; print('ok')"
+# Windows:
+.venv312/Scripts/python -c "import numpy, soundfile, PIL, rapidfuzz, cv2, winpty; print('ok')"
 ```
+
+In allen Skills und Befehlen gilt unter Windows `.venv312/Scripts/python`
+statt `.venv312/bin/python`.
 
 Kommt kein `ok`, ist die Installation fehlgeschlagen. Zeig die Ausgabe und
 behebe es, bevor du weitermachst.
@@ -113,7 +146,8 @@ cp agent/shortform-cutter.md ~/.claude/agents/
 Öffne die kopierte Datei danach und ersetz jede Erwähnung von `scripts/` durch
 den **absoluten Pfad** dieses Repos, damit der Agent seine Werkzeuge findet.
 Beispiel: `scripts/audio_sync.py` wird zu
-`/Users/<name>/Documents/Projects/claude-shortform-cutter/scripts/audio_sync.py`.
+`/Users/<name>/Documents/Projects/claude-shortform-cutter/scripts/audio_sync.py`
+(Windows: `C:/Users/<name>/Documents/Projects/claude-shortform-cutter/scripts/audio_sync.py`).
 
 ## Schritt 4 — Skills installieren
 
@@ -191,7 +225,8 @@ gestartet. Es gehört als fünftes Argument dazu.
 
 **Änderungen am Cockpit wirken nicht.** Ein laufender Server hat den alten Code
 im Speicher. Beende ihn wirklich und prüf, dass kein zweiter weiterläuft:
-`pgrep -f cockpit_server`.
+`pgrep -f cockpit_server` (Windows: `netstat -ano | findstr :8766`, dann
+`taskkill //PID <pid> //F` in der Git Bash).
 
 **Der Schnitt klingt an vielen Nähten hart.** Erster Verdacht ist die
 Sprech-Schwelle bei externem Mikrofon — siehe Gesetz 13 im Agent-File.

@@ -44,7 +44,7 @@ passt sich das B-Roll-Tempo von allein wieder an.
 **Phase C — ein Klick auf "Exportieren".**
 
 Fertiges Video, 1080×1920 bei 60 fps, CRF 16 und `faststart` fürs Hochladen.
-Es landet in `export/` und wird gleich im Finder gezeigt. Der Talking Head
+Es landet in `export/` und wird gleich im Finder (Windows: Explorer) gezeigt. Der Talking Head
 bekommt echte 60 Bilder, wenn dein Rohmaterial 60p ist.
 
 ## Im Cockpit
@@ -52,7 +52,7 @@ bekommt echte 60 Bilder, wenn dein Rohmaterial 60p ist.
 - **Bild verschieben:** Pack das Video im Player an und zieh es — nach oben,
   unten, links, rechts. Kein Zoom, keine Skalierung. Sind mehrere Clips
   markiert, wandern sie alle um dasselbe Stück mit.
-- **Eigene Medien:** Zieh eine Datei aus dem Finder ins Fenster. Über den
+- **Eigene Medien:** Zieh eine Datei aus dem Finder (Windows: Explorer) ins Fenster. Über den
   First-Frame-Kacheln wird sie das Hook-Bild, sonst landet sie am Playhead
   auf der Timeline und ist dort frei verschieb- und skalierbar.
 - **Lautstärke:** Jedes Video wird automatisch auf denselben Pegel gebracht
@@ -62,7 +62,7 @@ bekommt echte 60 Bilder, wenn dein Rohmaterial 60p ist.
 
 ## Was du brauchst
 
-- macOS oder Linux, Python 3.12, ffmpeg
+- macOS oder Windows 10/11 (Linux ungetestet), Python 3.12, ffmpeg
 - Claude Code
 - Einen AssemblyAI-Schlüssel (kostenloses Konto, ein Video kostet Cent-Beträge)
 - Für die B-Roll-Beats: den [broll-ersteller-Agenten](https://github.com/sebaskauf/broll-ersteller-agent)

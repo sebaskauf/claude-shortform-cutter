@@ -151,3 +151,8 @@ B-Roll-ERSTELLUNG ist NICHT dein Job → `broll-ersteller`-Agent / Skill `video-
 - Port prüfen/freimachen: statt `lsof -ti :8766` →
   `netstat -ano | findstr :8766`, dann `taskkill //PID <pid> //F`
 - ffmpeg installieren: `winget install -e --id Gyan.FFmpeg` · Python 3.12: `winget install Python.Python.3.12`
+- Das Cut-Cockpit läuft unter Windows genauso (Start wie in D3, nur mit
+  `.venv312/Scripts/python`). Die Claude-Spalte im Cockpit läuft über
+  `pywinpty` (kommt mit `requirements.txt`), ohne tmux: Schließt sich das
+  Cockpit, endet auch die Claude-Sitzung darin.
+- Dateien öffnen: statt `open <datei>` → `start "" "<datei>"` (Git Bash)
